@@ -1,0 +1,4 @@
+pymongo==4.10.1
+numpy==1.26.4
+kubernetes==37.0.3
+streamlit==1.65.0

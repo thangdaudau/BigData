@@ -1,0 +1,28 @@
+# Bộ điều phối tạo SparkApplication cho batch hằng ngày và huấn luyện lại, đọc trạng thái đến khi
+# xong; lúc khởi động xóa các SparkApplication nó tạo còn sót. Spark Operator dựng Pod driver và
+# executor cho từng SparkApplication.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: orchestrator
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: orchestrator
+rules:
+  - apiGroups: ["sparkoperator.k8s.io"]
+    resources: ["sparkapplications"]
+    verbs: ["get", "create", "deletecollection"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: orchestrator
+subjects:
+  - kind: ServiceAccount
+    name: orchestrator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: orchestrator

@@ -1,0 +1,49 @@
+# Ứng dụng của hệ thống: Speed Layer (stream), bộ điều phối Batch Layer, dashboard.
+# Argo CD áp thư mục này (../argocd/apps/fraud.yaml). Xem bản đã dựng: kubectl kustomize kubernetes/apps
+# LAKE_BUCKET là output s3_bucket của Terraform (`terraform -chdir=aws output`).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: fraud
+
+resources:
+  - rbac.yaml
+  - stream.yaml
+  - orchestrator.yaml
+  - dashboard.yaml
+
+# Cho kustomize biết spec.image của SparkApplication cũng là image, để mục images bên dưới thay được
+configurations:
+  - kustomizeconfig.yaml
+
+# newTag do CI cập nhật khi ra phiên bản (job publish trong .github/workflows/ci.yml)
+images:
+  - name: fraud-lambda
+    newName: daudaucsffdd654/fraud-lambda
+    newTag: "0.1.0"
+
+configMapGenerator:
+  - name: fraud-config
+    literals:
+      - KAFKA_BOOTSTRAP_SERVERS=fraud-kafka-kafka-bootstrap:9092
+      - MONGO_DB=fraud
+      - LAKE_BUCKET=fraud-lake-651980295796
+      - AWS_REGION=ap-southeast-1
+      - S3_PATH_STYLE=false
+      - REPLAY_ALPHA=382
+generatorOptions:
+  disableNameSuffixHash: true
+
+# SPARK_IMAGE (image của các SparkApplication do bộ điều phối tạo) chép từ image của bộ điều phối
+replacements:
+  - source:
+      kind: Deployment
+      name: orchestrator
+      fieldPath: spec.template.spec.containers.[name=orchestrator].image
+    targets:
+      - select:
+          kind: ConfigMap
+          name: fraud-config
+        fieldPaths:
+          - data.SPARK_IMAGE
+        options:
+          create: true

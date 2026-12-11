@@ -1,0 +1,29 @@
+# Replica set MongoDB (kubernetes/mongodb/), do operator MongoDB dựng.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: mongodb
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/thangdaudau/BigData.git
+    targetRevision: HEAD
+    path: kubernetes/mongodb
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: fraud
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - SkipDryRunOnMissingResource=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 10m

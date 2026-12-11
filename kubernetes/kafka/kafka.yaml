@@ -1,0 +1,67 @@
+# Cụm Kafka 3 node, mỗi node vừa là controller (KRaft) vừa là broker.
+# Operator Strimzi đọc hai tài nguyên dưới đây rồi tự dựng Pod, ổ đĩa và Service.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaNodePool
+metadata:
+  name: dual-role
+  labels:
+    strimzi.io/cluster: fraud-kafka
+spec:
+  replicas: 3
+  roles:
+    - controller
+    - broker
+  storage:
+    type: jbod
+    volumes:
+      - id: 0
+        type: persistent-claim
+        size: 50Gi # 9 partition × (log.retention.bytes 4 GiB + 1 segment 1 GiB) = 45 GiB
+        kraftMetadata: shared
+  resources:
+    requests:
+      cpu: 500m
+      memory: 2Gi
+    limits:
+      memory: 2Gi
+  jvmOptions:
+    -Xms: 1g
+    -Xmx: 1g
+  template:
+    pod:
+      affinity:
+        # Ưu tiên đặt 3 broker lên 3 máy khác nhau
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    strimzi.io/cluster: fraud-kafka
+                    strimzi.io/pool-name: dual-role
+---
+apiVersion: kafka.strimzi.io/v1
+kind: Kafka
+metadata:
+  name: fraud-kafka
+spec:
+  kafka:
+    version: 4.3.2
+    metadataVersion: 4.3-IV0
+    listeners:
+      - name: plain
+        port: 9092
+        type: internal
+        tls: false
+    config:
+      offsets.topic.replication.factor: 3
+      transaction.state.log.replication.factor: 3
+      transaction.state.log.min.isr: 2
+      default.replication.factor: 3
+      min.insync.replicas: 2
+      # Mỗi partition giữ tối đa 7 ngày (mặc định của Kafka) và 4 GiB; một lượt phát lại đầy đủ
+      # ghi ≈ 3,4 GB vào mỗi partition của tx_b, partition lớn nhất
+      log.retention.bytes: 4294967296
+  entityOperator:
+    topicOperator: {}

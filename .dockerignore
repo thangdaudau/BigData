@@ -1,0 +1,5 @@
+# Image chỉ cần requirements và code (docker/spark/Dockerfile, build từ thư mục gốc)
+*
+!docker/spark/requirements.txt
+!src/
+**/__pycache__

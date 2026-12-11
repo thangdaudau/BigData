@@ -1,0 +1,33 @@
+# Bí mật
+.env*
+!.env.example
+
+# Python
+.venv
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.pytest_cache/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+
+# Dữ liệu lớn
+data/raw/*.parquet
+data/raw/*.csv
+data/prepared/
+data/replay/
+data/runs/
+
+# Cấu hình cá nhân
+.claude/
+.obsidian/workspace.json
+.vscode/
+
+# Misc
+docs/
+**codegraph**/
+.tmp/

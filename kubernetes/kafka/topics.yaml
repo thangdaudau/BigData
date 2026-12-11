@@ -1,0 +1,35 @@
+# Ba topic của hệ thống. Tên tài nguyên Kubernetes không cho dấu "_",
+# nên tên topic thật khai ở spec.topicName.
+# partitions khớp KAFKA_PARTITIONS trong src/fraud_lambda/config.py.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: tx-a
+  labels:
+    strimzi.io/cluster: fraud-kafka
+spec:
+  topicName: tx_a
+  partitions: 3
+  replicas: 3
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: tx-b
+  labels:
+    strimzi.io/cluster: fraud-kafka
+spec:
+  topicName: tx_b
+  partitions: 3
+  replicas: 3
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: fraud-feedbacks
+  labels:
+    strimzi.io/cluster: fraud-kafka
+spec:
+  topicName: fraud_feedbacks
+  partitions: 3
+  replicas: 3

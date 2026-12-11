@@ -1,0 +1,562 @@
+# Hệ thống phân tán cảnh báo gian lận thẻ theo kiến trúc Lambda
+
+## 1. Giới thiệu bài toán và Mục tiêu đồ án
+
+### 1.1. Đặt vấn đề
+
+Thanh toán thẻ tạo ra một dòng giao dịch rất lớn và liên tục. Riêng khu vực thanh toán chung bằng đồng euro (SEPA) năm 2021, tổng giá trị thanh toán bằng thẻ đạt khoảng 5,40 nghìn tỷ EUR. Gian lận chỉ chiếm $0,028\%$ giá trị đó, nhưng vẫn tương đương 1,53 tỷ EUR thiệt hại trong một năm; trong đó gian lận không cần thẻ vật lý (Card-Not-Present, xem mục 2.1) chiếm khoảng $84\%$ giá trị gian lận [1].
+
+Trong một ngân hàng phát hành thẻ, dữ liệu giao dịch thường không nằm ở một chỗ: các hệ thống xử lý thẻ tách rời nhau, dữ liệu bị chia theo sản phẩm, mạng lưới thanh toán hoặc nhà cung cấp [8]. Hệ thống phát hiện gian lận phải gom các nguồn này về một nơi.
+
+Bài toán đặt ra hai áp lực đồng thời:
+
+- **Khối lượng và tốc độ**: hệ thống phải tiếp nhận dòng giao dịch liên tục, đồng thời lưu trữ toàn bộ lịch sử để phân tích và huấn luyện mô hình.
+
+- **Hai thang thời gian lệch nhau**: điểm rủi ro của một giao dịch cần có trong vài giây sau khi giao dịch phát sinh, nhưng nhãn thật (gian lận hay hợp pháp) chỉ có sau khi khách hàng khiếu nại hoặc điều tra viên kết luận, tức sau nhiều ngày. Khoảng chờ này gọi là **độ trễ phản hồi nhãn** (_feedback delay_).
+
+### 1.2. Thách thức kỹ thuật đối với Hệ thống Phát hiện Gian lận (FDS)
+
+Một hệ thống phát hiện gian lận (Fraud Detection System - FDS) thường gồm nhiều tầng kiểm soát: kiểm tra bảo mật tại thiết bị đầu cuối, luật chặn cứng chạy tức thì, và mô hình học máy ước lượng xác suất rủi ro của từng giao dịch.
+
+Phần mô hình học máy đặt ra ba thách thức kỹ thuật chính:
+
+1. **Tính đặc trưng tổng hợp trên cửa sổ thời gian dài**: mô hình không thể chỉ nhìn một giao dịch riêng lẻ mà cần thống kê hành vi của khách hàng (số giao dịch, số tiền trung bình trong 1, 7, 30 ngày) và mức rủi ro lịch sử của thiết bị đầu cuối. Các thống kê này phải tính trên toàn bộ lịch sử khi huấn luyện, và phải luôn cập nhật khi chấm điểm. Ở quy mô đồ án (≈ 32,7 triệu giao dịch), dữ liệu đã không nạp hết được vào bộ nhớ một máy, nên phải được sinh, truyền và xử lý theo dòng và theo phân vùng. Quy mô thực tế còn lớn hơn nhiều bậc, nên kiến trúc phải **mở rộng ngang được**: thêm máy là xử lý được nhiều dữ liệu hơn.
+
+2. **Nhất quán đặc trưng giữa huấn luyện và chấm điểm**: khi huấn luyện, đặc trưng được tính theo lô trên dữ liệu lịch sử; khi chấm điểm, đặc trưng phải tính tức thì trên dòng sự kiện. Nếu hai đường tính theo hai cách khác nhau, mô hình nhận đầu vào lệch so với lúc học (_training/serving skew_) và dự đoán sai.
+
+3. **Tích hợp nhiều nguồn không đồng nhất**: mỗi hệ thống thẻ gửi bản tin giao dịch theo định dạng riêng, khác nhau về tên trường, kiểu dữ liệu, cách đánh mã và lượng thông tin đi kèm. Các trường cùng ý nghĩa phải được đưa về cùng tên và kiểu trước khi tính đặc trưng và thống kê.
+
+### 1.3. Mục tiêu và Phạm vi kỹ thuật của Đồ án
+
+Đồ án thiết kế và triển khai một **đường ống dữ liệu phân tán theo Kiến trúc Lambda**, dùng bài toán phát hiện gian lận thẻ làm kịch bản kiểm chứng.
+
+**Giới hạn phạm vi nghiệp vụ**: đồ án không can thiệp vào luồng xử lý giao dịch của hệ thống ngân hàng lõi (Core Banking) để tự động chặn giao dịch (tránh khóa nhầm thẻ hợp pháp khi mô hình báo động giả - _False Positive_). Hệ thống chỉ đóng vai trò **Nền tảng Chấm điểm Rủi ro và Cảnh báo** (Risk Scoring & Alerting): tính xác suất rủi ro cho từng giao dịch và xếp hạng các thẻ nghi vấn trên Dashboard để điều tra viên (Fraud Investigators) quyết định tra soát.
+
+Các thành phần cần hoàn thành:
+
+- **Thu thập (Apache Kafka)**: tiếp nhận dòng giao dịch của hai hệ thống thẻ (mục 2.2) và dòng nhãn phản hồi sau khiếu nại hoặc điều tra (mục 2.1), làm bộ đệm giữa nguồn phát và các tầng xử lý.
+
+- **Lưu trữ gốc (MinIO)**: Data Lake trên object storage chuẩn S3, thay cho cụm HDFS, chia ba vùng: bản tin nguyên dạng của từng nguồn, giao dịch đã chuẩn hóa của từng nguồn, và bảng đặc trưng cùng mô hình (mục 3.1). Dữ liệu lưu dạng **Apache Parquet** nén **Snappy**, phân vùng theo ngày (`day=YYYY-MM-DD`).
+
+- **Batch Layer (Spark + Spark MLlib)**: sau mỗi ngày mô phỏng, chuẩn hóa dữ liệu của hai nguồn, tính các tổng hợp lịch sử phục vụ chấm điểm và các thống kê cho Dashboard; mỗi 7 ngày mô phỏng, huấn luyện lại cho mỗi nguồn một mô hình **Random Forest** (mục 3.2) và đánh giá bằng PR-AUC, Card Precision@k (định nghĩa ở mục 4.1).
+
+- **Speed Layer (Spark Structured Streaming)**: chuẩn hóa và chấm điểm rủi ro cho từng giao dịch ngay khi đọc từ Kafka, dùng đúng các đặc trưng như lúc huấn luyện.
+
+- **Serving Layer (MongoDB)**: lưu các tổng hợp do Batch và Speed Layer tạo ra, hợp nhất chúng khi tính đặc trưng (mục 3.4), và lưu kết quả chấm điểm cùng thống kê cho Dashboard.
+
+Dữ liệu của đồ án có đủ ba đặc tính: **khối lượng** (≈ 32,7 triệu giao dịch), **tốc độ** (≈ 790 giao dịch/giây, cao điểm ≈ 1.216) và **đa dạng** (hai nguồn khác khung dữ liệu, gồm cả trường số và trường chữ).
+
+## 2. Nghiệp vụ bài toán và Đặc thù dữ liệu giao dịch
+
+### 2.1. Phân tích nghiệp vụ bài toán phát hiện gian lận thẻ thanh toán
+
+Về mặt nghiệp vụ, gian lận thẻ chia thành hai nhóm chính:
+
+- **Giao dịch trực tiếp tại điểm bán (Card-Present - CP)**: kẻ gian dùng thẻ vật lý tại máy POS hoặc ATM (thẻ bị trộm, sao chép dữ liệu băng từ, thẻ giả). Nhóm này có rào cản vật lý và ngày càng được kiểm soát tốt hơn nhờ thẻ chip EMV.
+
+- **Giao dịch từ xa (Card-Not-Present - CNP)**: kẻ gian giao dịch qua Internet, điện thoại hoặc thư tín bằng thông tin thẻ bị đánh cắp (số thẻ, ngày hết hạn, CVV/CVC, địa chỉ thanh toán) từ các vụ lộ lọt dữ liệu hoặc tấn công giả mạo (phishing). Đây là nhóm gây thiệt hại lớn nhất: khoảng $84\%$ giá trị gian lận thẻ khu vực SEPA năm 2021 [1].
+
+Một FDS hoàn chỉnh kết hợp các lớp kiểm tra tự động với quy trình điều tra thủ công. Đặc thù cốt lõi của nghiệp vụ là **độ trễ phản hồi nhãn**: trạng thái thật của một giao dịch chỉ được xác định sau khi khách khiếu nại hoặc điều tra kết thúc. Đồ án giả định độ trễ này cố định $d = 7$ ngày [4]. Đặc trưng dùng đến nhãn chỉ được tính trên dữ liệu đã qua độ trễ này, để không dùng thông tin chưa có tại thời điểm chấm điểm (_data leakage_).
+
+### 2.2. Hai nguồn dữ liệu
+
+Kịch bản của đồ án: một ngân hàng có **hai hệ thống xử lý thẻ**, gọi là A và B. Mỗi hệ thống gửi bản tin giao dịch theo định dạng riêng và đánh mã khách theo cách riêng. Dữ liệu không có thông tin cá nhân để nhận ra cùng một người ở hai hệ thống, nên khách của mỗi hệ thống được coi là khách riêng.
+
+Dữ liệu giao dịch thật của tổ chức phát hành thẻ không được chia sẻ công khai, nên mỗi hệ thống được thay bằng một bộ dữ liệu tổng hợp.
+
+#### a. Nguồn A: bộ mô phỏng giao dịch
+
+Nguồn A dùng một **bộ mô phỏng giao dịch** có sẵn [2], với các tham số quy mô được tăng lên (mục 2.3).
+
+**Mô hình hành vi** [2]:
+
+- Mỗi khách hàng có tọa độ ngẫu nhiên đều trên lưới $100 \times 100$, mức chi tiêu trung bình $\mu \sim U(5, 100)$, độ lệch chuẩn $\sigma = \mu / 2$, và số giao dịch trung bình mỗi ngày $\lambda \sim U(0, 4)$.
+- Mỗi thiết bị đầu cuối (terminal) có tọa độ ngẫu nhiên đều trên cùng lưới.
+- Mỗi ngày, số giao dịch của một khách tuân theo phân phối Poisson($\lambda$). Số tiền mỗi giao dịch tuân theo $N(\mu, \sigma)$; giá trị âm được thay bằng số ngẫu nhiên đều trong $[0, 2\mu]$.
+- Giờ giao dịch trong ngày tuân theo phân phối chuẩn tâm 12h, độ lệch chuẩn 20.000 giây (≈ 5,6 giờ), cắt trong khoảng $[0\text{h}, 24\text{h})$.
+- Giao dịch chỉ diễn ra tại các terminal nằm trong bán kính $r$ quanh khách hàng.
+
+**Các kịch bản gian lận** [2] (số lượng đã nhân theo quy mô, xem bảng ở mục 2.3):
+
+1. _Scenario 1_: mọi giao dịch có số tiền lớn hơn 220 là gian lận.
+2. _Scenario 2_: mỗi ngày chọn ngẫu nhiên một số terminal bị xâm nhập; mọi giao dịch tại các terminal đó trong 28 ngày tiếp theo là gian lận (số tiền không đổi).
+3. _Scenario 3_: mỗi ngày chọn ngẫu nhiên một số khách hàng bị lộ thông tin thẻ (CNP); trong 14 ngày tiếp theo, 1/3 số giao dịch của họ bị nhân số tiền lên 5 lần và là gian lận. Tần suất giao dịch không tăng.
+
+**Bản tin giao dịch** (topic `tx_a`): 5 trường, không chứa nhãn.
+
+- `TRANSACTION_ID`: mã định danh duy nhất của giao dịch.
+- `TX_DATETIME`: thời điểm phát sinh giao dịch.
+- `CUSTOMER_ID`: mã khách hàng.
+- `TERMINAL_ID`: mã thiết bị đầu cuối.
+- `TX_AMOUNT`: số tiền giao dịch.
+
+```json
+{
+  "TRANSACTION_ID": 1754150,
+  "TX_DATETIME": "2018-09-30 23:56:36",
+  "CUSTOMER_ID": 161,
+  "TERMINAL_ID": 655,
+  "TX_AMOUNT": 54.24
+}
+```
+
+#### b. Nguồn B: phần dữ liệu thô của một bộ dữ liệu tổng hợp
+
+Nguồn B lấy từ một bộ dữ liệu tổng hợp 15 triệu giao dịch thẻ tín dụng, gồm 33 cột thuộc tính và cột nhãn `is_fraud` [7].
+
+**Cách sinh dữ liệu của bộ gốc** [7]:
+
+- Giao dịch chia thành bốn phân khúc khách hàng (cột `segment`):
+
+| Phân khúc       | Tỷ trọng giao dịch | Tỷ lệ gian lận | Hồ sơ khách                                  |
+| --------------- | ------------------ | -------------- | -------------------------------------------- |
+| `A_established` | 40%                | 2,5%           | Có                                           |
+| `B_regular`     | 30%                | 4,0%           | Có                                           |
+| `C_new`         | 20%                | 7,0%           | Có                                           |
+| `D_guest`       | 10%                | 12,0%          | Không: giao dịch vãng lai, sinh từ phân phối chung |
+
+- Hồ sơ khách của ba phân khúc đầu là cố định, gồm mức chi tiêu cơ sở, ngành hàng quen dùng, tuổi tài khoản và lịch sử thay đổi thông tin đăng nhập. Giao dịch của `D_guest` không gắn với lịch sử khách nào.
+- Gian lận được sinh theo bốn cụm tín hiệu kết hợp: giao dịch không cần thẻ (Card-Not-Present), dò thẻ bằng bot (Bot/Card Testing), chiếm đoạt tài khoản (Account Takeover) và tốc độ di chuyển địa lý bất thường (Geo-Velocity).
+- Nhãn của một phần các trường hợp sát ranh giới được làm nhiễu có kiểm soát, để mô phỏng sự không chắc chắn của nhãn thật.
+
+Bộ gốc đã qua xử lý đặc trưng: nhiều cột là kết quả so sánh với lịch sử của khách hoặc thiết bị, hoặc là cột số đã chia khoảng. Đồ án **chỉ lấy phần dữ liệu thô**, tức các cột là dữ kiện của chính giao dịch hoặc trạng thái tài khoản mà hệ thống nguồn biết trực tiếp. Việc tính đặc trưng do đường ống của đồ án làm (mục 2.4).
+
+Trong 34 cột gốc, đồ án giữ 17 cột, bỏ 16 cột, và tách cột nhãn `is_fraud` ra luồng nhãn (mục c). Bản tin có thêm trường `transaction_datetime` do bước chuẩn bị dữ liệu gán, nên gồm 18 trường.
+
+| Nhóm                 | Trường của bản tin (18)                                                                                    |
+| -------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Định danh, thời gian | `transaction_id`, `customer_id`, `transaction_datetime`                                                    |
+| Giao dịch            | `transaction_amount`, `merchant_category`, `merchant_location`, `card_present_cnp`, `order_shipping_speed` |
+| Mạng và phiên        | `ip_address_type`, `network_carrier_type`, `session_duration_sec`, `failed_attempts_before_success`        |
+| Xác thực             | `cvv_match_status`, `three_ds_auth_result`, `tokenization_used`                                            |
+| Tài khoản            | `account_age_days`, `account_credential_change_recency`, `segment`                                         |
+
+Ngoài hai mã và thời điểm, bản tin có 4 trường số (`transaction_amount`, `session_duration_sec`, `failed_attempts_before_success`, `account_age_days`) và 11 trường chữ. Tập giá trị của các trường chữ (đếm trên file; giá trị của `segment` ở bảng phân khúc phía trên):
+
+| Trường                              | Giá trị                                                                                                     |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `merchant_category`                 | `grocery`, `retail`, `travel`, `utility`, `electronics`, `restaurant`, `healthcare`, `luxury`, `crypto_giftcard` |
+| `merchant_location`                 | `home_city`, `same_country`, `neighboring_country`, `foreign_far`                                           |
+| `card_present_cnp`                  | `card_present_chip`, `card_present_swipe`, `contactless`, `cnp_online`, `cnp_moto`, `manual_entry`          |
+| `order_shipping_speed`              | `standard`, `expedited`, `overnight`, `same_day`, `in_store_pickup`                                         |
+| `ip_address_type`                   | `residential`, `corporate`, `vpn`, `proxy`, `datacenter`, `tor`                                             |
+| `network_carrier_type`              | `wifi`, `mobile_data`, `corporate_vpn`, `datacenter_hosting`                                                |
+| `cvv_match_status`                  | `cvv2_match`, `icvv_match`, `cvv2_mismatch`, `not_provided`                                                 |
+| `three_ds_auth_result`              | `frictionless_pass`, `challenge_pass`, `challenge_fail`, `bypassed`, `not_enrolled`                         |
+| `tokenization_used`                 | `emv_chip_token`, `network_token_wallet`, `issuer_token`, `raw_pan_online`, `raw_pan_manual_entry`          |
+| `account_credential_change_recency` | `no_recent_change`, `changed_within_24h`, `changed_1_7d_ago`, `changed_7_30d_ago`, `not_applicable`         |
+
+
+| Lý do bỏ                         | Cột bị bỏ (16)                                                                                                                                                                                                                                              |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cột số đã chia khoảng            | `transaction_amount_bin`, `geo_velocity_bin`, `geo_distance_bin`, `session_duration_bin`                                                                                                                                                                    |
+| Tính từ lịch sử, hoặc là điểm số | `avg_amount_deviation_sigma`, `transaction_velocity_1h`, `merchant_category_vs_history`, `cards_on_device_30d`, `geo_velocity_kmh`, `geo_distance_km`, `country_consistency`, `device_fingerprint_match`, `chargeback_history_count`, `merchant_risk_score` |
+| Thừa                             | `time_of_transaction` (thay bằng `transaction_datetime`), `customer_type` (trùng với `segment`)                                                                                                                                                             |
+
+
+Bộ gốc không có tọa độ và mã thiết bị, nên các tín hiệu về vị trí và thiết bị trong nhóm bị bỏ không tính lại được.
+
+**Thời gian giao dịch**: bộ gốc không có thời điểm giao dịch, chỉ có khung giờ `time_of_transaction` (đêm, sáng, chiều, tối). Khi chuẩn bị dữ liệu phát lại, mỗi giao dịch được gán `transaction_datetime`: ngày chọn ngẫu nhiên đều trong 183 ngày của lượt chạy, giờ chọn ngẫu nhiên đều trong đúng khung giờ gốc. Bước chuẩn bị xử lý file theo từng phần và ghi kết quả theo ngày, để phát lại theo thứ tự thời gian mà không phải nạp cả file.
+
+**Khách hàng** (đếm trên file): 470.000 khách có hồ sơ thuộc ba phân khúc đầu (13,5 triệu giao dịch) và 1,5 triệu mã khách vãng lai của `D_guest`, mỗi mã đúng một giao dịch.
+
+**Bản tin giao dịch** (topic `tx_b`): 18 trường, không chứa nhãn.
+
+```json
+{
+  "transaction_id": "TXN_0_0000001",
+  "transaction_datetime": "2018-06-14 19:42:07",
+  "customer_id": "CUST_A_0016056",
+  "transaction_amount": 109.24,
+  "merchant_category": "electronics",
+  "merchant_location": "same_country",
+  "card_present_cnp": "cnp_online",
+  "order_shipping_speed": "same_day",
+  "ip_address_type": "corporate",
+  "network_carrier_type": "wifi",
+  "session_duration_sec": 50.9,
+  "failed_attempts_before_success": 0,
+  "cvv_match_status": "cvv2_match",
+  "three_ds_auth_result": "frictionless_pass",
+  "tokenization_used": "emv_chip_token",
+  "account_age_days": 1059,
+  "account_credential_change_recency": "no_recent_change",
+  "segment": "A_established"
+}
+```
+
+#### c. Luồng nhãn phản hồi
+
+Nhãn của cả hai nguồn đi chung một luồng (topic `fraud_feedbacks`), tách khỏi luồng giao dịch. Nhãn đến từ bộ phận điều tra chung của ngân hàng cho cả hai hệ thống; mã giao dịch của hai hệ thống có thể trùng nên bản ghi nhãn ghi kèm `SOURCE`. Bản ghi nhãn chỉ phát cho các giao dịch gian lận, đúng $d = 7$ ngày sau giao dịch. Giao dịch không có bản ghi phản hồi được coi là hợp pháp.
+
+- `SOURCE`: hệ thống thẻ của giao dịch (`A` hoặc `B`).
+- `TRANSACTION_ID`: mã giao dịch được xác nhận gian lận, dạng chuỗi.
+- `TX_FRAUD`: luôn bằng `1`.
+- `FEEDBACK_DATETIME`: thời điểm có kết quả, bằng thời điểm giao dịch + 7 ngày.
+
+```json
+{
+  "SOURCE": "A",
+  "TRANSACTION_ID": "1754150",
+  "TX_FRAUD": 1,
+  "FEEDBACK_DATETIME": "2018-10-07 23:56:36"
+}
+```
+
+### 2.3. Quy mô dữ liệu và Chiến lược phát lại theo thời gian nén
+
+**Quy mô nguồn A**: các tham số gốc của bộ mô phỏng [2] được nhân 10 về số khách hàng và số terminal, giữ nguyên số ngày. Các tham số phụ thuộc mật độ được chỉnh để giữ nguyên hành vi:
+
+| Tham số                                                      | Bản gốc                            | Đồ án                   |
+| ------------------------------------------------------------ | ---------------------------------- | ----------------------- |
+| Số khách hàng                                                | 5.000                              | 50.000                  |
+| Số terminal                                                  | 10.000                             | 100.000                 |
+| Bán kính $r$ (giữ số terminal quanh mỗi khách như gốc, ≈ 80) | 5                                  | ≈ 1,58                  |
+| Scenario 2: số terminal bị xâm nhập mỗi ngày                 | 2                                  | 20                      |
+| Scenario 3: số khách bị lộ thẻ mỗi ngày                      | 3                                  | 30                      |
+| Khoảng thời gian                                             | 183 ngày (2018-04-01 → 2018-09-30) | giữ nguyên              |
+| Tổng số giao dịch                                            | 1.754.155                          | 17.689.571              |
+| Tỷ lệ gian lận                                               | ≈ 0,84%                            | 0,84%                   |
+
+Số giao dịch trung bình trên mỗi terminal mỗi ngày ≈ 0,97, giữ gần như bản gốc (≈ 0,96).
+
+**Quy mô nguồn B** (đếm trên file): 15.000.000 giao dịch, 1,97 triệu mã khách, tỷ lệ gian lận 4,90%. Thời gian giao dịch được gán trong cùng khoảng 183 ngày (mục 2.2).
+
+Hai nguồn cộng lại ≈ **32,7 triệu giao dịch**.
+
+**Hai đồng hồ**: hệ thống phân biệt rõ hai loại thời gian.
+
+- **Thời gian mô phỏng** (_event time_): thời điểm giao dịch và thời điểm phản hồi ghi trong bản tin, trong khoảng 2018-04-01 → 2018-09-30. Giá trị này **không bị ghi đè**.
+- **Thời gian thật** (_wall-clock time_): đồng hồ của máy đang chạy hệ thống.
+
+**Phát lại theo thời gian nén**: bộ phát lại (replay producer) đóng vai các nguồn phát (hai hệ thống thẻ và nguồn nhãn), chạy tách khỏi hệ thống và ghi thẳng vào Kafka; nó nén toàn bộ 183 ngày mô phỏng vào **≈ 11 giờ 30 phút thật**, với hệ số nén:
+
+$$\alpha = \frac{T_{\text{end}} - T_{\text{start}}}{11{,}5\text{ giờ}} \approx 381{,}9$$
+
+làm tròn thành $\alpha = 382$, tức một lượt chạy dài 15.811.200 / 382 ≈ 41.391 giây thật.
+
+Mỗi sự kiện được gửi vào Kafka tại thời điểm thật:
+
+$$t_{\text{wall}} = T_{0,\text{wall}} + \frac{t_{\text{event}} - T_{0,\text{sim}}}{\alpha}$$
+
+và tại mọi thời điểm, đồng hồ mô phỏng của hệ thống là:
+
+$$\text{sim\_now} = T_{0,\text{sim}} + \alpha \cdot (\text{wall\_now} - T_{0,\text{wall}})$$
+
+Tải đầu vào khi đó:
+
+| Nguồn | Trung bình (giao dịch/giây) | Cao điểm (giao dịch/giây)                                                  |
+| ----- | --------------------------- | -------------------------------------------------------------------------- |
+| A     | 17,7 triệu / 41.391 ≈ 428   | ≈ 727 (giờ giao dịch phân phối chuẩn quanh 12h, đỉnh ≈ 1,7 lần trung bình) |
+| B     | 15 triệu / 41.391 ≈ 362     | ≈ 489 (khung 12–18h chứa 33,8% giao dịch, tức ≈ 1,35 lần trung bình)       |
+| Tổng  | ≈ **790**                   | ≈ **1.216**                                                                |
+
+**Quy tắc quy đổi tham số**: vì thời gian mô phỏng được giữ nguyên, mọi logic nghiệp vụ tính trên thời điểm giao dịch không phải co giãn. Chỉ những gì đo bằng thời gian thật mới cần quy đổi qua $\alpha$:
+
+| Tham số                                                                                                        | Đồng hồ         | Giá trị                                                                                                                                      |
+| -------------------------------------------------------------------------------------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cửa sổ đặc trưng 1 / 7 / 30 ngày, độ trễ $d = 7$ ngày, cờ ban đêm / cuối tuần                                  | Mô phỏng        | Giữ nguyên, không co giãn                                                                                                                    |
+| Độ trễ nhãn 7 ngày                                                                                             | Mô phỏng        | Tự động tương ứng ≈ 26 phút thật (bộ phát lại phát nhãn theo `FEEDBACK_DATETIME`)                                                            |
+| 1 ngày mô phỏng                                                                                                | Mô phỏng → thật | 86.400 / 382 ≈ 226 giây ≈ **3,8 phút thật**                                                                                                  |
+| Batch hàng ngày (mục 3.2)                                                                                      | Mô phỏng        | Chạy mỗi khi một ngày mô phỏng đóng (≈ 3,8 phút thật)                                                                                        |
+| Huấn luyện lại mô hình                                                                                         | Mô phỏng        | Mỗi 7 ngày mô phỏng ≈ 26 phút thật                                                                                                           |
+| Ngưỡng trễ $L$: thời gian chờ sự kiện đến trễ trước khi đóng một ngày mô phỏng (mục 3.1)                       | Thật → mô phỏng | $L_{\text{wall}} = 30$ giây thật, tức $L_{\text{event}} = \alpha \cdot 30\text{ s} = 191$ phút mô phỏng                                     |
+| Chu kỳ trigger, độ trễ đầu-cuối, thông lượng, thời gian lưu trên Kafka                                         | Thật            | Không co giãn                                                                                                                                |
+
+### 2.4. Biến đổi đặc trưng (Feature Engineering)
+
+Đặc trưng được tính trên dữ liệu đã chuẩn hóa của từng nguồn (mục 3.1), gồm 14 đặc trưng tổng hợp [3] và một biến tỷ lệ số tiền, chia làm 3 nhóm. Nhóm 1 và 2 tính cho cả hai nguồn; nhóm 3 chỉ tính cho nguồn A, vì nguồn B không có mã terminal.
+
+Mã giao dịch, mã khách hàng, mã terminal và thời điểm giao dịch không đưa thẳng vào mô hình; chúng chỉ dùng để tính các đặc trưng. Mọi trường còn lại của bản tin là đầu vào trực tiếp.
+
+| Mô hình      | Đầu vào                                                                                                       |
+| ------------ | ------------------------------------------------------------------------------------------------------------- |
+| Nguồn A (16) | 1 trường của bản tin (số tiền) + 2 đặc trưng thời gian + 7 đặc trưng khách hàng + 6 đặc trưng terminal                |
+| Nguồn B (24) | 15 trường của bản tin (18 trường ở mục 2.2 trừ 2 mã và thời điểm) + 2 đặc trưng thời gian + 7 đặc trưng khách hàng |
+
+1. **Đặc trưng thời gian (2 biến)**, tính từ thời điểm giao dịch:
+
+    - `TX_DURING_WEEKEND`: `1` nếu giao dịch vào thứ Bảy hoặc Chủ nhật, ngược lại `0`.
+    - `TX_DURING_NIGHT`: `1` nếu giờ giao dịch $\le 6$ (từ 0:00 đến 6:59), ngược lại `0`.
+
+2. **Hồ sơ chi tiêu của khách hàng (7 biến)**. Sáu biến đầu tính với $n \in \{1, 7, 30\}$ ngày, lấy ý tưởng từ khung RFM (Recency – Frequency – Monetary) [3] nhưng chỉ dùng tần suất và giá trị chi tiêu:
+
+    - `CUSTOMER_ID_NB_TX_nDAY_WINDOW`: số giao dịch của khách trong cửa sổ $n$ ngày.
+    - `CUSTOMER_ID_AVG_AMOUNT_nDAY_WINDOW`: tổng số tiền chia cho số giao dịch của khách trong cửa sổ $n$ ngày.
+    - `CUSTOMER_ID_AMOUNT_RATIO_30DAY_WINDOW`: số tiền của giao dịch chia cho `CUSTOMER_ID_AVG_AMOUNT_30DAY_WINDOW`, cho biết giao dịch lớn gấp mấy lần mức chi quen thuộc của khách.
+
+    **Cửa sổ khách hàng làm tròn theo giờ**: với giao dịch tại thời điểm $t$ thuộc giờ $h$, cửa sổ $n$ ngày gồm mọi giao dịch của khách từ đầu giờ $h - (24n - 1)$ đến $t$, **kể cả giao dịch hiện tại**, lệch so với cửa sổ gốc [3] dưới 1 giờ. Làm tròn theo giờ để tính được đặc trưng từ các tổng hợp theo giờ (mục 3.4).
+
+    Với nguồn B, thời điểm giao dịch là giá trị được gán (mục 2.2) và mỗi khách trung bình chỉ có ≈ 6 giao dịch trong cửa sổ 30 ngày. Vì vậy ba biến đếm và hai biến của cửa sổ 1 ngày gần như không mang tín hiệu; phần có ích là mức chi trung bình 30 ngày và biến tỷ lệ số tiền tính từ nó.
+
+3. **Hồ sơ rủi ro của terminal (6 biến, chỉ nguồn A)**, với $n \in \{1, 7, 30\}$ ngày:
+
+    - `TERMINAL_ID_NB_TX_nDAY_WINDOW`: số giao dịch tại terminal trong cửa sổ.
+    - `TERMINAL_ID_RISK_nDAY_WINDOW`: tỷ lệ gian lận tại terminal trong cửa sổ:
+
+    $$\text{TERMINAL\_ID\_RISK\_nDAY\_WINDOW} = \frac{\text{Số giao dịch gian lận tại terminal trong cửa sổ}}{\text{TERMINAL\_ID\_NB\_TX\_nDAY\_WINDOW}}$$
+
+    (bằng 0 nếu terminal không có giao dịch nào trong cửa sổ).
+
+    **Cửa sổ terminal dịch lùi theo độ trễ nhãn** [3]: giao dịch quá gần hiện tại chưa có nhãn, nếu đưa vào sẽ bị đếm nhầm là hợp pháp. Vì vậy cửa sổ $n$ ngày của terminal kết thúc trước ngày giao dịch khoảng $d$ ngày. Batch tính sẵn các biến này mỗi ngày từ nhãn đã có trong Data Lake; nhãn về muộn hơn thời điểm tính thì không được tính vào.
+
+**Quy tắc nhất quán**: các định nghĩa trên được cài đặt trong **một module dùng chung**. Batch Layer dùng nó để tạo tập huấn luyện, Speed Layer dùng nó để chấm điểm, nên đặc trưng ở hai nơi có cùng ý nghĩa.
+
+## 3. Kiến trúc dữ liệu lớn theo mô hình Lambda
+
+Kiến trúc Lambda tách xử lý thành ba tầng: **Batch Layer** tính chính xác trên toàn bộ lịch sử nhưng chậm, **Speed Layer** xử lý dữ liệu mới tức thì, và **Serving Layer** hợp nhất kết quả của hai tầng kia để phục vụ truy vấn. Kafka (thu thập) và MinIO (lưu trữ gốc) là hai thành phần nền tảng mà các tầng dùng chung.
+
+```
+Hệ thống thẻ A ─┐
+                ├─ Replay producer ──► Kafka: tx_a, tx_b, fraud_feedbacks
+Hệ thống thẻ B ─┘                         │                      │
+                                          ▼                      ▼
+                          Speed Layer (Structured          3 truy vấn ghi
+                          Streaming): chuẩn hóa,                 │
+                          tính đặc trưng, chấm điểm              ▼
+                                          │                MinIO (Parquet)
+                                          │                  bronze: bản tin nguyên dạng
+                                          │                  silver: giao dịch đã chuẩn hóa
+                                          │                  gold:   đặc trưng, mô hình
+                                          │                      │          ▲
+                                          │                      ▼          │
+                                          ▼                Batch Layer (Spark, MLlib):
+                              Serving Layer (MongoDB) ◄──  chuẩn hóa, tổng hợp, đặc trưng,
+                                          │                thống kê, mô hình
+                                          ▼
+                                      Dashboard
+```
+
+Toàn bộ lượt chạy kéo dài ≈ 11 giờ 30 phút thật, nên mọi thành phần phải tiếp tục được sau sự cố: bộ phát lại lưu vị trí đã phát, các truy vấn streaming dùng checkpoint của Spark, còn batch xử lý theo từng ngày mô phỏng nên chỉ cần chạy lại ngày bị lỗi.
+
+**Bộ điều phối**: một script đơn giản chạy vòng lặp, đọc collection `meta` trong MongoDB (nơi lưu trạng thái điều phối, mục 3.4) để biết ngày mô phỏng nào đã đóng (mục 3.1) rồi chạy Tác vụ 1 (batch hàng ngày, mục 3.2) cho ngày đó. Từ ngày 28 trở đi (trước đó chưa đủ dữ liệu có nhãn), cứ mỗi 7 ngày mô phỏng, bộ điều phối khởi chạy Tác vụ 2 (huấn luyện lại, mục 3.2); nếu lần trước chưa xong thì đợi lần đó xong rồi mới chạy. Tiến độ được lưu trong `meta`, nên khi khởi động lại, bộ điều phối làm tiếp từ ngày chưa xử lý.
+
+**Giai đoạn khởi động**: hệ thống bắt đầu với Data Lake và MongoDB rỗng, không nạp sẵn lịch sử. Mô hình đầu tiên chỉ có khi đủ dữ liệu có nhãn cho cách chia train/test ở mục 3.2, tức sau khi ngày mô phỏng thứ 28 đóng (≈ 1,8 giờ thật). Trước đó Speed Layer vẫn tính đặc trưng và cập nhật tổng hợp nhưng chưa chấm điểm. Các mô hình đầu tiên yếu hơn, vì trong khoảng 37 ngày đầu cửa sổ 30 ngày của khách và cửa sổ terminal chưa đủ dữ liệu.
+
+### 3.1. Thu thập và Lưu trữ gốc
+
+#### a. Apache Kafka
+
+- **Vai trò**: cổng tiếp nhận duy nhất cho ba luồng sự kiện: `tx_a`, `tx_b` (giao dịch của từng hệ thống thẻ, giữ nguyên định dạng nguồn) và `fraud_feedbacks` (nhãn).
+
+- **Phân vùng**: hai topic giao dịch dùng mã khách làm message key, nên giao dịch của cùng một khách luôn vào cùng một partition theo đúng thứ tự gửi, và tải chia đều giữa các partition. Topic `fraud_feedbacks` dùng cặp (`SOURCE`, `TRANSACTION_ID`) làm key.
+
+- **Bộ đệm**: khi Spark xử lý chậm hơn tốc độ đầu vào (ví dụ lúc cao điểm), sự kiện tích lại trên đĩa của Kafka. Spark giới hạn số bản ghi đọc mỗi micro-batch bằng `maxOffsetsPerTrigger`. Thời gian lưu trên Kafka (retention) dài hơn toàn bộ lượt chạy.
+
+#### b. Data Lake trên MinIO
+
+- **Vai trò**: lưu trữ đối tượng chuẩn S3, thay cho cụm HDFS. Vùng bronze là nguồn dữ liệu gốc (master dataset) của Batch Layer; hai vùng còn lại là dữ liệu dẫn xuất, luôn tính lại được từ bronze.
+
+- **Ba vùng dữ liệu** [9], trong bucket `s3a://fraud-lake/`, đều phân vùng theo ngày mô phỏng (`day=YYYY-MM-DD`):
+
+| Vùng   | Thư mục                            | Nội dung                                                                                                               | Bên ghi               |
+| ------ | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| bronze | `bronze/tx_a/`, `bronze/tx_b/`     | Bản tin giao dịch nguyên dạng của từng nguồn, theo ngày giao dịch                                                      | Truy vấn ghi từ Kafka |
+| bronze | `bronze/fraud_labels/`             | Bản ghi nhãn, theo ngày của `FEEDBACK_DATETIME`                                                                        | Truy vấn ghi từ Kafka |
+| silver | `silver/transactions/<nguồn>/`     | Giao dịch đã chuẩn hóa của từng nguồn (mục 3.1)                                                                        | Tác vụ 1 (mục 3.2)    |
+| silver | `silver/quarantine/<nguồn>/`       | Bản tin không qua được kiểm tra, kèm lý do                                                                             | Tác vụ 1              |
+| gold   | `gold/features/<nguồn>/`           | Mỗi giao dịch một dòng: `tx_id`, `event_time`, `customer_id` và toàn bộ đầu vào của mô hình (mục 2.4); không chứa nhãn | Tác vụ 1              |
+| gold   | `gold/models/<nguồn>/<phiên bản>/` | Mô hình đã huấn luyện                                                                                                  | Tác vụ 2 (mục 3.2)    |
+
+- **Ghi từ Kafka xuống bronze**: ba truy vấn Spark Structured Streaming riêng, mỗi truy vấn đọc một topic và ghi thêm (append) thành file **Parquet** nén **Snappy**. Mỗi truy vấn có checkpoint riêng, nên mỗi bản ghi được ghi đúng một lần kể cả khi truy vấn khởi động lại. Chu kỳ trigger dài hơn Speed Layer (ví dụ 30 giây thật) để tránh nhiều file nhỏ.
+
+- **Lưu trữ bất biến**: file ở bronze chỉ ghi thêm, không sửa. Nhãn không được ghi đè vào bản ghi giao dịch mà nằm ở thư mục riêng, và được ghép theo `tx_id` khi cần (mục 3.2).
+
+- **Khung chung của bảng silver**: mỗi nguồn một bảng; năm trường chung có cùng tên và kiểu ở cả hai nguồn, ngoài ra mỗi bảng giữ các trường riêng của nguồn đó.
+
+| Trường                          | Nguồn | Ý nghĩa                                                                                     |
+| ------------------------------- | ----- | ------------------------------------------------------------------------------------------- |
+| `tx_id`                         | A, B  | Mã giao dịch, có tiền tố nguồn (`A:1754150`, `B:TXN_0_0000001`)                             |
+| `source`                        | A, B  | `A` hoặc `B`                                                                                |
+| `event_time`                    | A, B  | Thời điểm giao dịch, kiểu timestamp                                                         |
+| `customer_id`                   | A, B  | Mã khách, có tiền tố nguồn (`A:161`, `B:CUST_A_0016056`)                                    |
+| `amount`                        | A, B  | Số tiền giao dịch                                                                           |
+| `terminal_id`                   | A     | Mã terminal                                                                                 |
+| 14 thuộc tính riêng của nguồn B | B     | Giữ nguyên tên (mục 2.2); cùng với `amount` là 15 trường đầu vào của mô hình nguồn B (mục 2.4) |
+
+- **Chuẩn hóa về khung chung**: một module dùng chung, Batch Layer và Speed Layer cùng gọi, xử lý các khác biệt giữa hai nguồn:
+
+| Khác biệt giữa hai nguồn                                                                                                  | Cách xử lý                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Tên và kiểu trường khác nhau (`TX_AMOUNT` và `transaction_amount`; mã dạng số nguyên và dạng chuỗi; thời gian dạng chuỗi) | Ánh xạ về tên và kiểu của khung chung                                                                            |
+| Mã giao dịch và mã khách của hai nguồn có thể trùng nhau                                                                  | Thêm tiền tố nguồn vào mã                                                                                        |
+| Bản ghi thiếu mã, thiếu thời gian, số tiền $\le 0$, hoặc thời gian nằm ngoài khoảng chạy                                  | Đưa vào `silver/quarantine/<nguồn>/`, đếm vào `daily_metrics` (mục 3.4)                                          |
+| Bản ghi bị gửi lặp                                                                                                        | Giữ một bản cho mỗi `tx_id`                                                                                      |
+| Nguồn A có terminal, nguồn B không; nguồn B có thêm 14 thuộc tính riêng                                                   | Đặc trưng terminal chỉ tính cho nguồn A; thuộc tính riêng của nguồn B đi thẳng vào mô hình của nguồn B (mục 2.4) |
+| Tỷ lệ gian lận và tập đầu vào khác nhau                                                                                   | Mỗi nguồn một mô hình, đánh giá riêng (mục 4.1)                                                                  |
+
+- **Bản ghi nhịp (heartbeat)**: mỗi giây thật, sau khi Kafka xác nhận đã nhận hết các sự kiện gửi trước đó, nguồn phát gửi vào từng partition của topic một bản ghi chỉ chứa thời gian mô phỏng hiện tại $T$. Bản ghi này báo rằng mọi sự kiện có thời gian $\le T$ đã nằm trên Kafka, kể cả khi partition đang không có sự kiện nào (như luồng nhãn trong 7 ngày đầu). Bản ghi nhịp không được ghi vào Data Lake; Speed Layer bỏ qua chúng.
+
+- **Thời điểm đóng ngày**: mỗi truy vấn ghi MinIO (S3) lưu vào collection `meta` (mongodb) thời gian $T$ của bản ghi nhịp mới nhất mà nó đã xử lý xong ở từng partition, tức mọi sự kiện đứng trước bản ghi nhịp đó đã nằm trong bronze; mốc của một topic là mốc nhỏ nhất qua các partition. Ngày $D$ đóng khi mốc của cả ba topic vượt quá cuối ngày $D$ cộng $L_{\text{event}}$ (191 phút mô phỏng, tức 30 giây thật chờ sự kiện đến trễ). Sự kiện đến sau mốc này vẫn nằm trong bronze, nhưng không vào bảng silver, kết quả tổng hợp và bảng đặc trưng của ngày $D$.
+
+### 3.2. Batch Layer (Spark và Spark MLlib)
+
+- **Công nghệ**: PySpark (Spark SQL) và Spark MLlib. Các collection MongoDB nhắc tới trong mục này và mục 3.3 được mô tả ở mục 3.4.
+
+- **Tác vụ 1, chạy mỗi khi ngày mô phỏng $D$ đóng lại** (mỗi ≈ 3,8 phút thật). Tác vụ này phải xong trước khi ngày $D + 2$ bắt đầu (bước 3 tính sẵn đặc trưng cho ngày đó), tức trong khoảng 3,3 phút thật:
+
+  1. **Chuẩn hóa ngày $D$**: đọc phân vùng `day=D` của `bronze/tx_a` và `bronze/tx_b`, đưa từng nguồn về khung chung theo các quy tắc ở mục 3.1, ghi bản ghi hợp lệ vào `silver/transactions/<nguồn>/day=D` và bản ghi lỗi vào `silver/quarantine/<nguồn>/day=D`. Các bước sau đọc từ silver.
+  2. **Tổng hợp khách hàng theo giờ của ngày $D$** (cả hai nguồn): nhóm theo (`customer_id`, giờ), tính số giao dịch và tổng số tiền, rồi ghi vào collection `customer_hourly_batch`.
+  3. **Đặc trưng terminal cho ngày $D + 2$** (nguồn A): đọc giao dịch 30 ngày tính đến hết ngày $D - 7$ cùng các nhãn đã có, tính 6 biến terminal (mục 2.4) và ghi vào `terminal_features` với khóa (`terminal_id`, ngày $D + 2$).
+  4. **Tính và lưu đặc trưng của ngày $D$** (cả hai nguồn): tính đặc trưng cho các giao dịch của ngày $D$ bằng module dùng chung; trong chính giờ của giao dịch, chỉ tính các giao dịch không muộn hơn nó (đúng cửa sổ ở mục 2.4). Kết quả ghi vào `gold/features/<nguồn>/day=D` (ghi đè đúng phân vùng này, nên chạy lại không bị trùng). Bảng này là đầu vào của Tác vụ 2.
+  5. **Kiểm tra nhất quán đặc trưng**: so các đặc trưng vừa tính với đặc trưng Speed Layer đã lưu trong `scored_transactions`, rồi ghi tỷ lệ giao dịch bị lệch vào `daily_metrics` (mục 4.2).
+  6. **Thống kê ngày $D$**: đếm số giao dịch và cộng số tiền theo nguồn; với nguồn B thêm theo ngành hàng (`merchant_category`), kênh thanh toán (`card_present_cnp`) và kết quả xác thực (`three_ds_auth_result`). Ghi vào collection `daily_stats`. Nhãn của ngày $D - 7$ lúc này đã đủ, nên bổ sung số giao dịch gian lận của ngày $D - 7$ theo cùng các chiều.
+  7. Cập nhật `T_batch` (ngày mới nhất batch đã xử lý xong) và dọn dữ liệu cũ theo đúng thứ tự ở mục 3.4.
+
+- **Tác vụ 2, chạy mỗi 7 ngày mô phỏng kể từ ngày 28**, chạy song song và không chặn Tác vụ 1. Không đặt hạn: lần nào chạy lâu thì cứ chạy tiếp, xong thì xuất bản mô hình, lần kế tiếp bắt đầu ngay sau đó. Các bước sau làm cho từng nguồn:
+
+  1. **Đọc đặc trưng và ghép nhãn**: đọc `gold/features/<nguồn>` của các ngày cần dùng, Left Join với `bronze/fraud_labels` theo `tx_id` (ở bản ghi nhãn, `tx_id` được dựng từ `SOURCE` và `TRANSACTION_ID` theo quy tắc tiền tố ở mục 3.1), chỉ lấy giao dịch đã qua độ trễ 7 ngày (đã có đủ nhãn). Giao dịch không có nhãn phản hồi được gán `TX_FRAUD = 0`.
+  2. **Chia tập theo thời gian** [4]: tập kiểm tra là 7 ngày gần nhất có đủ nhãn; bỏ trống 7 ngày trước đó (bằng độ trễ nhãn); tập huấn luyện là tối đa $W = 60$ ngày ngay trước khoảng trống ([4] dùng $W = 7$). Muốn huấn luyện trên toàn bộ lịch sử chỉ cần tăng $W$. Không chia ngẫu nhiên, để mô hình không học trên dữ liệu "tương lai".
+  3. **Huấn luyện**: `VectorAssembler` → `RandomForestClassifier`. Mô hình của nguồn B có thêm `StringIndexer` ở đầu để đổi các thuộc tính dạng chữ thành số.
+  4. **Đánh giá** trên tập kiểm tra bằng các chỉ số ở mục 4.1.
+  5. **Xuất bản**: ghi `PipelineModel` lên `gold/models/<nguồn>/<phiên bản>/`, rồi ghi phiên bản mới cùng kết quả đánh giá của nó vào collection `meta`, và đặt nó làm phiên bản hiện hành của nguồn đó. Speed Layer thấy phiên bản mới thì nạp lại; trong lúc huấn luyện, Speed Layer tiếp tục dùng mô hình cũ.
+
+### 3.3. Speed Layer (Spark Structured Streaming)
+
+- **Công nghệ**: Apache Spark Structured Streaming, một truy vấn đọc cả hai topic `tx_a` và `tx_b`, chế độ micro-batch với `trigger(processingTime='1 second')`.
+
+- **Xử lý mỗi micro-batch** (trong `foreachBatch`):
+
+  1. Bỏ qua các bản ghi nhịp (mục 3.1). Đưa bản tin của hai nguồn về khung chung bằng module chuẩn hóa (mục 3.1); bản ghi không hợp lệ không được chấm điểm. Đọc `T_batch` từ `meta` **một lần** và dùng đúng giá trị đó cho mọi tra cứu trong micro-batch. Tính `TX_DURING_WEEKEND`, `TX_DURING_NIGHT` từ `event_time`.
+  2. **Đặc trưng khách hàng** (cả hai nguồn): đọc các tổng hợp theo giờ của những khách có mặt trong micro-batch từ Serving Layer (theo quy tắc hợp nhất ở mục 3.4), cộng thêm các giao dịch của cùng khách trong chính micro-batch này có thời điểm không muộn hơn giao dịch đang xét, rồi tính 7 biến theo mục 2.4.
+  3. **Đặc trưng terminal** (nguồn A): tra `terminal_features` theo (`terminal_id`, ngày của giao dịch); không có bản ghi thì cả 6 biến bằng 0.
+  4. **Chấm điểm** mỗi giao dịch bằng `PipelineModel` hiện hành của nguồn tương ứng. Điểm rủi ro (`risk_score`) là xác suất của lớp gian lận, lấy từ cột `probability` mà Spark MLlib trả về. Khi nguồn đó chưa có mô hình nào (giai đoạn khởi động, mục 3), `risk_score` để trống.
+  5. Ghi giao dịch cùng các đặc trưng đã tính và `risk_score` vào `scored_transactions` bằng `upsert` theo `tx_id`, nên chạy lại cùng micro-batch không tạo bản ghi trùng.
+  6. Gom các giao dịch của micro-batch theo (`customer_id`, giờ), rồi với mỗi khóa thực hiện **một** lệnh `$inc` vào `customer_hourly_speed`. Mỗi document lưu `last_batch_id` (mã micro-batch đã cộng gần nhất) và chỉ được cộng khi mã micro-batch hiện tại lớn hơn, nên chạy lại một micro-batch sau sự cố không cộng trùng.
+
+  Các micro-batch chạy tuần tự, nên khi micro-batch sau bắt đầu, tổng hợp của micro-batch trước đã nằm sẵn trong `customer_hourly_speed`.
+
+- **Không dùng watermark của Spark**: trạng thái theo khách hàng nằm trong MongoDB, Spark không giữ trạng thái nào. Giao dịch đến trễ vẫn được chấm điểm và cộng vào đúng giờ của nó.
+
+- **Độ trễ mục tiêu**: 1–2 giây từ Kafka đến lúc có điểm, đo theo mục 4.2.
+
+### 3.4. Serving Layer (MongoDB)
+
+- **Lựa chọn công nghệ**: MongoDB lưu document JSON linh hoạt, hỗ trợ index phụ, hỗ trợ `upsert` và cập nhật nguyên tử trên từng document (cần cho bước 6 ở mục 3.3), và chạy gọn trong Docker.
+
+- **Các collection**:
+
+| Collection              | Bên ghi                   | Khóa                                                                                     | Nội dung                                                                                                                                                                            | Dọn dẹp                                                                     |
+| ----------------------- | ------------------------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `customer_hourly_batch` | Batch                     | (`customer_id`, giờ)                                                                     | `nb_tx`, `sum_amount` của các ngày đã đóng, cho khách của cả hai nguồn                                                                                                              | Xóa các giờ cũ hơn 30 ngày                                                  |
+| `customer_hourly_speed` | Speed                     | (`customer_id`, giờ)                                                                     | `nb_tx`, `sum_amount`, `last_batch_id` của các ngày batch chưa xử lý                                                                                                                | Khi batch xử lý xong ngày $D$, xóa mọi ngày $\le D - 1$                     |
+| `terminal_features`     | Batch                     | (`terminal_id`, ngày)                                                                    | 6 biến terminal (nguồn A)                                                                                                                                                           | Xóa các ngày đã qua                                                         |
+| `scored_transactions`   | Speed                     | `tx_id` (thêm index phụ trên `event_time` để batch đọc theo ngày)                        | Các trường silver của nguồn tương ứng (mục 3.1), đặc trưng đã tính, `risk_score`, phiên bản mô hình, thời điểm vào Kafka (`kafka_ts`), thời điểm chấm điểm (`scored_at`)            | TTL Index trên `scored_at`, `expireAfterSeconds = 678` (≈ 3 ngày mô phỏng) |
+| `daily_metrics`         | Batch                     | (ngày, nguồn)                                                                            | Số bản ghi ở bronze, silver, quarantine và số bản ghi lặp bị loại; tỷ lệ lệch đặc trưng giữa Speed và Batch                                                                         | Giữ toàn bộ                                                                 |
+| `daily_stats`           | Batch                     | (ngày, nguồn, chiều, giá trị), ví dụ (2018-06-14, B, `merchant_category`, `electronics`) | Số giao dịch, tổng số tiền, số giao dịch gian lận (bổ sung sau 7 ngày)                                                                                                              | Giữ toàn bộ                                                                 |
+| `meta`                  | Batch, truy vấn ghi MinIO | —                                                                                        | `T_batch` (ngày mới nhất batch đã xử lý), phiên bản mô hình hiện hành của từng nguồn, kết quả đánh giá của từng phiên bản, mốc thời gian mô phỏng đã ghi xuống MinIO của từng topic | —                                                                           |
+
+  Mỗi document là một bản ghi JSON, ví dụ một giao dịch đã chấm điểm trong `scored_transactions`, hoặc tổng hợp của một khách trong một giờ trong `customer_hourly_batch`.
+
+  **Dọn dẹp**: `scored_transactions` dùng **TTL Index**: MongoDB tự xóa document khi `scored_at` đã qua 678 giây thật (≈ 3 ngày mô phỏng), đủ lâu để Dashboard và bước kiểm tra nhất quán của Tác vụ 1 (mục 3.2) còn đọc được. Các collection còn lại do Batch Layer xóa theo ngày mô phỏng như trong bảng.
+
+- **Tổng hợp theo giờ**: mỗi document của `customer_hourly_batch` và `customer_hourly_speed` là số giao dịch và tổng số tiền của một khách trong một giờ mô phỏng, ví dụ:
+
+| `customer_id` | giờ | `nb_tx` | `sum_amount` |
+|---|---|---|---|
+| A:161 | 2018-09-29 11h | 1 | 40,00 |
+| A:161 | 2018-09-29 14h | 2 | 110,00 |
+| A:161 | 2018-09-30 12h | 1 | 54,24 |
+
+  Để tính đặc trưng $n$ ngày, lấy các document của khách trong cửa sổ (mục 2.4) rồi cộng lại: `NB_TX` là tổng `nb_tx`, `AVG_AMOUNT` là tổng `sum_amount` chia tổng `nb_tx` (lưu tổng thay vì trung bình vì trung bình không cộng được). Khách của nguồn A có khoảng 2 giao dịch mỗi ngày (khách của nguồn B ít hơn nhiều), nên cửa sổ 30 ngày có tối đa khoảng 60 document khác rỗng.
+
+- **Quy tắc hợp nhất Batch và Speed**: với mỗi giờ trong cửa sổ, nếu ngày của giờ đó $\le$ `T_batch` thì lấy từ `customer_hourly_batch`, ngược lại lấy từ `customer_hourly_speed`. Hai nguồn không bao giờ cùng phụ trách một ngày, nên không có giao dịch nào bị đếm hai lần.
+
+- **Thứ tự cập nhật khi batch xử lý xong ngày $D$**: (1) ghi tổng hợp của ngày $D$ vào `customer_hourly_batch`; (2) đặt `T_batch = D`; (3) xóa khỏi `customer_hourly_speed` mọi ngày $\le D - 1$. Ngày $D$ được giữ thêm một ngày mô phỏng, vì micro-batch đang chạy dở có thể vẫn dùng `T_batch = D - 1` và còn đọc ngày $D$ từ `customer_hourly_speed`.
+
+- **Dashboard**:
+
+  - Danh sách thẻ nghi vấn, riêng cho từng nguồn: với mỗi ngày mô phỏng trong 3 ngày gần nhất (thời gian `scored_transactions` còn giữ), gom `scored_transactions` theo `customer_id`, điểm của thẻ là `risk_score` cao nhất trong ngày, rồi hiển thị $k$ thẻ có điểm cao nhất cho điều tra viên.
+  - Biểu đồ từ `daily_stats`: lượng giao dịch, giá trị giao dịch và tỷ lệ gian lận theo ngày, theo nguồn, và (với nguồn B) theo ngành hàng, kênh thanh toán, kết quả xác thực.
+
+## 4. Phương pháp và Chỉ số Đánh giá Hệ thống
+
+Hệ thống được đánh giá trên hai phương diện độc lập: **chất lượng mô hình phát hiện gian lận** và **hiệu năng vận hành của hạ tầng**.
+
+### 4.1. Chỉ số đánh giá mô hình
+
+Dữ liệu mất cân bằng nặng (gian lận ≈ 0,84% ở nguồn A, 4,90% ở nguồn B), nên _Accuracy_ không có ý nghĩa: với nguồn A, một mô hình dự đoán mọi giao dịch là hợp pháp vẫn đạt ≈ 99,16% Accuracy nhưng không phát hiện được gian lận nào. _ROC-AUC_ cũng dễ cho kết quả đẹp giả tạo, vì số mẫu âm tính thật ($TN$) rất lớn làm tỷ lệ báo động giả ($FPR$) trông nhỏ [5].
+
+Các chỉ số dưới đây được tính trên tập kiểm tra mỗi lần huấn luyện lại (mục 3.2). Mỗi nguồn có mô hình riêng nên mọi chỉ số được tính riêng cho từng nguồn. Đồ án dùng 2 chỉ số:
+
+#### a. PR-AUC (Area Under the Precision-Recall Curve)
+
+- **Định nghĩa**: diện tích dưới đường cong Precision–Recall khi quét qua mọi ngưỡng xác suất. Chỉ số này không phụ thuộc vào một ngưỡng cụ thể.
+  $$\text{Precision} = \frac{TP}{TP + FP}, \quad \text{Recall} = \frac{TP}{TP + FN}$$
+  Precision là tỷ lệ giao dịch gian lận thật trong số giao dịch bị cảnh báo; Recall là tỷ lệ giao dịch gian lận bị phát hiện trong tổng số giao dịch gian lận.
+- **Lý do chọn**: công thức không chứa $TN$, nên chỉ số tập trung vào lớp thiểu số (gian lận) [5]. Tính bằng `BinaryClassificationEvaluator` của Spark MLlib với `metricName="areaUnderPR"`.
+
+#### b. Card Precision@$k$ ($CP@k$)
+
+- **Ý nghĩa nghiệp vụ** [6]: đội điều tra chỉ kiểm tra được tối đa $k$ thẻ mỗi ngày (đồ án chọn $k = 100$ cho mỗi nguồn). Nhiều giao dịch đáng ngờ của cùng một thẻ trong ngày chỉ tính là một thẻ (`customer_id`).
+- **Cách tính**, cho từng ngày của tập kiểm tra:
+  1. Gom giao dịch trong ngày theo `customer_id`; điểm của thẻ là xác suất rủi ro cao nhất trong các giao dịch của thẻ.
+  2. Sắp xếp giảm dần theo điểm và lấy $k$ thẻ đầu.
+  3. Tính:
+     $$CP@k = \frac{\text{Số thẻ có ít nhất một giao dịch gian lận trong ngày, nằm trong Top } k}{k}$$
+
+  $CP@k$ của tập kiểm tra là trung bình qua các ngày.
+- **Ý nghĩa**: đo trực tiếp hiệu quả công việc của điều tra viên, tránh tình trạng quá tải vì cảnh báo giả (_Alert Fatigue_).
+
+---
+
+### 4.2. Chỉ số đánh giá hiệu năng hạ tầng
+
+#### a. Thông lượng xử lý dòng
+
+- **Định nghĩa**: so sánh tốc độ đọc từ Kafka (**Input Rate**, giao dịch/giây) với tốc độ xử lý của Speed Layer (**Processing Rate**), lấy từ thông tin tiến trình của mỗi micro-batch (`inputRowsPerSecond`, `processedRowsPerSecond`). Consumer lag là số bản ghi đã vào Kafka mà truy vấn chưa đọc, lấy từ chỉ số `maxOffsetsBehindLatest` của nguồn Kafka (lớn nhất qua các partition).
+- **Cách đo**: sau mỗi micro-batch, mỗi truy vấn streaming ghi một document vào collection `stream_progress` (tên truy vấn, số micro-batch, thời điểm, số bản ghi, hai tốc độ trên, consumer lag).
+- **Tải dự kiến**: ≈ 790 giao dịch/giây trung bình, ≈ 1.216 giao dịch/giây lúc cao điểm, tính cả hai nguồn (mục 2.3).
+- **Tiêu chí đạt**: trung bình qua cả lượt chạy, Processing Rate ≥ Input Rate. Lúc cao điểm, độ trễ tiêu thụ trên Kafka (consumer lag) có thể tăng nhưng phải giảm về gần 0 sau cao điểm, và không mất bản ghi nào.
+
+#### b. Độ trễ đầu-cuối (End-to-End Latency)
+
+- **Định nghĩa**: thời gian thật từ lúc giao dịch được ghi vào Kafka đến lúc điểm rủi ro được ghi vào `scored_transactions`:
+  $$L_{\text{e2e}} = T_{\text{scored}} - T_{\text{Kafka}}$$
+  trong đó $T_{\text{Kafka}}$ là timestamp của bản ghi Kafka. Cả hai giá trị được lưu trong mỗi document của `scored_transactions`.
+- **Cách đo**: `scored_transactions` chỉ giữ giao dịch trong ít phút gần nhất (TTL), nên mỗi micro-batch của Speed Layer ghi thêm vào collection `speed_latency` số giao dịch theo từng ô độ trễ rộng 0,1 giây. Cộng các ô qua cả lượt chạy cho phân vị p50, p95, p99 với sai số không quá 0,1 giây.
+- **Tiêu chí đạt**: phân vị p95 và p99 của $L_{\text{e2e}}$ duy trì quanh **1–2 giây** (tương ứng chu kỳ trigger).
+
+#### c. Thời gian chạy của Batch Layer
+
+- **Định nghĩa**: thời gian thật của mỗi lần chạy Tác vụ 1 và Tác vụ 2 (mục 3.2).
+- **Tiêu chí đạt**: Tác vụ 1 xong trong dưới ≈ 3,3 phút thật (trước khi ngày $D + 2$ bắt đầu, mục 3.2); Tác vụ 2 không đặt hạn, chỉ ghi lại thời gian chạy theo kích thước tập huấn luyện.
+
+#### d. Độ nhất quán đặc trưng giữa Speed và Batch
+
+- **Định nghĩa**: tỷ lệ giao dịch trong ngày có ít nhất một đặc trưng do Speed Layer tính khác với giá trị Batch Layer tính từ Data Lake và lưu trong `gold/features` (bước kiểm tra ở mục 3.2), cho phép sai số làm tròn số thực. Tính riêng cho từng nguồn.
+- **Tiêu chí đạt**: gần 0. Độ lệch hợp lệ duy nhất đến từ các giao dịch đến sau khi ngày đã đóng (mục 3.1), vốn rất hiếm khi phát lại theo đúng thứ tự thời gian.
+
+#### e. Chất lượng tích hợp dữ liệu
+
+- **Định nghĩa**: với mỗi ngày và mỗi nguồn, đếm số bản ghi ở bronze, số bản ghi vào silver, số bản ghi vào quarantine và số bản ghi lặp bị loại.
+- **Tiêu chí đạt**: bronze = silver + quarantine + lặp, tức không bản ghi nào biến mất khi chuẩn hóa.
+
+## 5. Chi tiết triển khai
+
+### 5.1 AWS
+
+
+### 5.2 Kubernetes
+
+
+
+## Tham khảo
+
+[1] [European Central Bank — Report on card fraud in 2020 and 2021 (05/2023)](https://www.ecb.europa.eu/pub/cardfraud/html/ecb.cardfraudreport202305~5d832d6515.en.html)
+
+[2] [Transaction data simulator — Reproducible Machine Learning for Credit Card Fraud detection - Practical handbook](https://fraud-detection-handbook.github.io/fraud-detection-handbook/Chapter_3_GettingStarted/SimulatedDataset.html#association-of-customer-profiles-to-terminals)
+
+[3] [Baseline feature transformation — Reproducible Machine Learning for Credit Card Fraud detection - Practical handbook](https://fraud-detection-handbook.github.io/fraud-detection-handbook/Chapter_3_GettingStarted/BaselineFeatureTransformation.html)
+
+[4] [Baseline fraud detection system — Reproducible Machine Learning for Credit Card Fraud detection - Practical handbook](https://fraud-detection-handbook.github.io/fraud-detection-handbook/Chapter_3_GettingStarted/BaselineModeling.html)
+
+[5] [Threshold-free metrics — Reproducible Machine Learning for Credit Card Fraud detection - Practical handbook](https://fraud-detection-handbook.github.io/fraud-detection-handbook/Chapter_4_PerformanceMetrics/ThresholdFree.html)
+
+[6] [Precision top-k metrics — Reproducible Machine Learning for Credit Card Fraud detection - Practical handbook](https://fraud-detection-handbook.github.io/fraud-detection-handbook/Chapter_4_PerformanceMetrics/TopKBased.html)
+
+[7] [Sidratul, M.; Dewanjee, S. — CreditTransAct: A Profile-Driven Dataset for Scalable Credit Card Fraud Detection, Mendeley Data, V1 (2026)](https://data.mendeley.com/datasets/y64bbnm2s3/1)
+
+[8] [Javelin Strategy & Research — Convergence and Control: The Future of Credit Issuing Platforms (02/2026)](https://www.fisglobal.com/-/media/fisglobal/files/PDF/white-paper/Tech-Convergence-and-Control-The-Future-of-Credit-Issuing-Platforms-FIS.pdf)
+
+[9] [Databricks — What is the medallion lakehouse architecture?](https://docs.databricks.com/aws/en/lakehouse/medallion)

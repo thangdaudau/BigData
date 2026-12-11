@@ -1,0 +1,234 @@
+name: lambda-fraud-detection
+
+services:
+  # -------------------------------
+  # Kafka: KRaft mode (Không ZooKeeper)
+  # 9092: cổng giao tiếp giữa các service trong mạng nội bộ docker (ở đây đang có một mạng tự cấu hình tên là lambda-net)
+  # 9093: cổng nội bộ kafka, do chỉ dùng một node nên éo biết để làm gì
+  # 29092:29092: cổng cho client kafka (producer, consumer), được map ra ngoài để client dùng
+  # -------------------------------
+  kafka:
+    image: apache/kafka:3.8.1
+    hostname: kafka
+    container_name: kafka
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,HOST://:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,HOST://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      CLUSTER_ID: ${KAFKA_CLUSTER_ID}
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
+    ports:
+      - "29092:29092"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    # Image khai báo VOLUME cho hai thư mục này; gắn tmpfs để Docker không sinh volume ẩn danh
+    tmpfs:
+      - /etc/kafka/secrets
+      - /mnt/shared/config
+    networks:
+      - lambda-net
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-broker-api-versions.sh", "--bootstrap-server", "localhost:9092"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 15s
+    mem_limit: 768m
+    cpus: 1.0
+
+  # The code is copy from: 
+  # https://ui.docs.kafbat.io/configuration/configuration-wizard
+  kafbat-ui:
+    image: ghcr.io/kafbat/kafka-ui:ce0a7b2
+    ports:
+      - 10000:8080
+    environment:
+      DYNAMIC_CONFIG_ENABLED: 'true' 
+      KAFKA_CLUSTERS_0_NAME: kafka-credit
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+    volumes:
+      # cần tạo ~/kui/config.yml và cấp quyền đọc ghi trước khi bật service, nếu không sẽ éo khởi động được hoặc dynamic config đéo chạy được
+      - ~/kui/config.yml:/etc/kafkaui/dynamic_config.yaml 
+    networks:
+      - lambda-net
+    depends_on:
+      - kafka
+
+  # -------------------------------
+  # Spark Master
+  # -------------------------------
+  spark-master:
+    build:
+      context: .
+      dockerfile: docker/spark/Dockerfile
+    image: local/spark-lambda:4.2.1
+    hostname: spark-master
+    container_name: spark-master
+    restart: unless-stopped
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.master.Master
+      - --host
+      - spark-master
+      - --port
+      - "7077"
+      - --webui-port
+      - "8080"
+    ports:
+      - "8080:8080"
+      - "7077:7077"
+      - "4040:4040"   # Web UI của driver chạy trong container này: driver đầu tiên (vd stream.py)
+      - "4041:4041"   # driver thứ hai chạy cùng lúc (vd daily.py, train.py)
+    environment: &spark-env
+      PYTHONPATH: /opt/spark/apps/src
+      SPARK_PUBLIC_DNS: localhost   # tên máy Spark ghi vào link trên Web UI, để mở được từ host
+      SPARK_MASTER_URL: spark://spark-master:7077
+      REPLAY_ALPHA: ${REPLAY_ALPHA:-382}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      MONGO_URI: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongo:27017/?authSource=admin
+      LAKE_BUCKET: ${LAKE_BUCKET}
+      AWS_REGION: us-east-1 # MinIO không phân vùng; S3A cần một giá trị
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+      S3_ENDPOINT: http://minio:9000
+      S3_PATH_STYLE: "true"
+    volumes:
+      - ./src:/opt/spark/apps/src
+    networks:
+      - lambda-net
+    mem_limit: 2536m
+    cpus: 1.0
+    develop:
+      watch:
+        - action: rebuild
+          path: ./docker/spark
+
+  # -------------------------------
+  # Spark Worker
+  # -------------------------------
+  spark-worker:
+    build:
+      context: .
+      dockerfile: docker/spark/Dockerfile
+    image: local/spark-lambda:4.2.1
+    hostname: spark-worker
+    container_name: spark-worker
+    restart: unless-stopped
+    depends_on:
+      - spark-master
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.worker.Worker
+      - --host
+      - spark-worker
+      - --webui-port
+      - "8081"
+      - spark://spark-master:7077
+    environment:
+      <<: *spark-env
+      SPARK_WORKER_CORES: 2
+      SPARK_WORKER_MEMORY: 1268m
+    ports:
+      - "8081:8081"
+    volumes:
+      - ./src:/opt/spark/apps/src
+    networks:
+      - lambda-net
+    mem_limit: 2536m
+    cpus: 2.0
+
+  # -------------------------------
+  # MinIO Object Storage
+  # -------------------------------
+  minio:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    hostname: minio
+    container_name: minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio-data:/data
+    networks:
+      - lambda-net
+    mem_limit: 1024m
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # -------------------------------
+  # Khởi tạo Bucket MinIO chuẩn
+  # -------------------------------
+  minio-init:
+    image: pgsty/mc:RELEASE.2026-11-12T00-00-00Z
+    container_name: minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        mc alias set local http://minio:9000 $${MINIO_ROOT_USER} $${MINIO_ROOT_PASSWORD}
+        mc mb --ignore-existing local/fraud-lake
+        mc anonymous set public local/fraud-lake
+        echo "MinIO Bucket initialized successfully!"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    networks:
+      - lambda-net
+    restart: "no"
+    mem_limit: 128m
+
+  # -------------------------------
+  # MongoDB NoSQL Serving Layer
+  # -------------------------------
+  mongo:
+    image: mongo:7.0.14
+    hostname: mongo
+    container_name: mongo
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
+    command: mongod --bind_ip_all --wiredTigerCacheSizeGB 0.25
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    # Image khai báo VOLUME cho /data/configdb (chỉ dùng khi chạy cụm sharding)
+    tmpfs:
+      - /data/configdb
+    networks:
+      - lambda-net
+    mem_limit: 768m
+    cpus: 1.0
+
+networks:
+  lambda-net:
+    driver: bridge
+
+volumes:
+  kafka-data:
+  minio-data:
+  mongo-data:

@@ -1,0 +1,213 @@
+"""Bộ phát lại: gửi giao dịch A, B và nhãn phản hồi vào Kafka theo thời gian nén.
+
+Chạy từ thư mục gốc dự án: `python -m fraud_lambda.replay.producer [--days N] [--sample F]`.
+Hệ số nén lấy từ biến môi trường `REPLAY_ALPHA` (mặc định 382), cùng giá trị với các thành phần
+khác. Mỗi giây gửi bản ghi nhịp vào từng partition của mỗi topic và lưu thời gian mô phỏng đã phát
+vào file trạng thái (`--state`); chạy lại thì phát tiếp từ đó.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import json
+import os
+import time
+import zlib
+from collections.abc import Iterator
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
+from kafka import KafkaAdminClient, KafkaProducer
+from kafka.admin import NewTopic
+from kafka.errors import TopicAlreadyExistsError
+
+from fraud_lambda.config import (
+    ALPHA,
+    HEARTBEAT,
+    KAFKA_BOOTSTRAP_SERVERS,
+    KAFKA_PARTITIONS,
+    LABEL_DELAY_DAYS,
+    LATE_EVENT,
+    SIM_DAYS,
+    SIM_START,
+    TOPIC_A,
+    TOPIC_B,
+    TOPIC_LABELS,
+    TOPICS,
+    day_end,
+)
+from fraud_lambda.sources import day_file
+
+FMT = "%Y-%m-%d %H:%M:%S"
+LABEL_DELAY = timedelta(days=LABEL_DELAY_DAYS)
+
+
+@dataclass(frozen=True, order=True)
+class Event:
+    time: datetime  # thời gian mô phỏng của sự kiện
+    seq: int  # thứ tự trong cùng thời điểm (giữ thứ tự ổn định)
+    topic: str
+    key: str
+    value: dict[str, Any]
+
+
+def wall_time(t_event: datetime, t0_sim: datetime, t0_wall: float, alpha: float) -> float:
+    """Thời điểm thật (epoch giây) gửi sự kiện có thời gian mô phỏng `t_event`."""
+    return t0_wall + (t_event - t0_sim).total_seconds() / alpha
+
+
+def sim_now(wall: float, t0_sim: datetime, t0_wall: float, alpha: float) -> datetime:
+    return t0_sim + timedelta(seconds=alpha * (wall - t0_wall))
+
+
+def keep_customer(customer_id: str, sample: float) -> bool:
+    """Lấy mẫu khách ổn định theo mã (cùng khách luôn được chọn hoặc bỏ ở mọi ngày)."""
+    return sample >= 1 or zlib.crc32(customer_id.encode()) < sample * 2**32
+
+
+def _rows(path: Path, columns: list[str] | None = None) -> list[dict[str, Any]]:
+    table = pq.read_table(path, columns=columns)
+    for name in ("TX_AMOUNT", "transaction_amount", "session_duration_sec"):
+        if name in table.column_names:
+            i = table.schema.get_field_index(name)
+            rounded = pc.round(table[name].cast(pa.float64()), 2)
+            table = table.set_column(i, name, rounded)
+    return table.to_pylist()
+
+
+def tx_events(prepared: Path, day: int, sample: float) -> Iterator[Event]:
+    """Giao dịch của ngày `day` của cả hai nguồn và nhãn của giao dịch gian lận ngày `day - 7`,
+    chưa xếp theo thời gian."""
+    for source, topic in (("A", TOPIC_A), ("B", TOPIC_B)):
+        time_col, id_col, cust_col, label_col = (
+            ("TX_DATETIME", "TRANSACTION_ID", "CUSTOMER_ID", "TX_FRAUD")
+            if source == "A"
+            else ("transaction_datetime", "transaction_id", "customer_id", "is_fraud")
+        )
+        for i, row in enumerate(_rows(day_file(prepared / source, day))):
+            cust = str(row[cust_col])
+            if not keep_customer(cust, sample):
+                continue
+            t: datetime = row.pop(time_col)
+            del row[label_col]
+            value = {time_col: t.strftime(FMT), **row}
+            yield Event(t, i, topic, cust, value)
+        if day >= LABEL_DELAY_DAYS:
+            past = day_file(prepared / source, day - LABEL_DELAY_DAYS)
+            for i, row in enumerate(_rows(past, [time_col, id_col, cust_col, label_col])):
+                if row[label_col] != 1 or not keep_customer(str(row[cust_col]), sample):
+                    continue
+                feedback: datetime = row[time_col] + LABEL_DELAY
+                tx_id = str(row[id_col])
+                value = {
+                    "SOURCE": source,
+                    "TRANSACTION_ID": tx_id,
+                    "TX_FRAUD": 1,
+                    "FEEDBACK_DATETIME": feedback.strftime(FMT),
+                }
+                yield Event(feedback, i, TOPIC_LABELS, f"{source}:{tx_id}", value)
+
+
+def events(prepared: Path, days: int, sample: float, after: datetime | None) -> Iterator[Event]:
+    """Mọi sự kiện của `days` ngày đầu, xếp theo thời gian mô phỏng, bỏ các sự kiện ≤ `after`."""
+    first = 0 if after is None else max(0, (after - SIM_START).days)
+    for day in range(first, days):
+        for e in sorted(tx_events(prepared, day, sample)):
+            if after is None or e.time > after:
+                yield e
+
+
+def load_state(path: Path) -> datetime | None:
+    """Thời gian mô phỏng đã phát ở lần chạy trước (None nếu chưa có file)."""
+    if not path.exists():
+        return None
+    return datetime.strptime(json.loads(path.read_text())["t_sim"], FMT)
+
+
+def save_state(path: Path, t_sim: datetime) -> None:
+    """Ghi file tạm rồi đổi tên, để bị ngắt giữa chừng cũng không để lại file hỏng."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"t_sim": t_sim.strftime(FMT)}))
+    os.replace(tmp, path)
+
+
+def create_topics() -> None:
+    admin = KafkaAdminClient(bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS)
+    for topic in TOPICS:
+        with contextlib.suppress(TopicAlreadyExistsError):
+            admin.create_topics([NewTopic(topic, KAFKA_PARTITIONS, 1)])
+    admin.close()
+
+
+def replay(prepared: Path, days: int, sample: float, state_path: Path) -> None:
+    create_topics()
+    producer = KafkaProducer(
+        bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS,
+        key_serializer=lambda k: str(k).encode(),
+        value_serializer=lambda v: json.dumps(v).encode(),
+        linger_ms=20,
+        acks=1,
+    )
+    partitions = {t: sorted(producer.partitions_for(t)) for t in TOPICS}
+    resume = load_state(state_path)
+    t0_sim = resume or SIM_START
+    t0_wall = time.time()
+    stop = day_end(days - 1) + LATE_EVENT + timedelta(seconds=2 * ALPHA)
+    print(f"Phát từ {t0_sim} đến {stop}, α = {ALPHA}, partition {partitions}")
+
+    pending = events(prepared, days, sample, resume)
+    nxt = next(pending, None)
+    sent = 0
+    next_beat = t0_wall + 1
+    while True:
+        now = time.time()
+        cutoff = sim_now(now, t0_sim, t0_wall, ALPHA).replace(microsecond=0)
+        while nxt is not None and nxt.time <= cutoff:
+            producer.send(nxt.topic, key=nxt.key, value=nxt.value)
+            sent += 1
+            nxt = next(pending, None)
+        if now >= next_beat:
+            # Mọi sự kiện có thời gian ≤ cutoff đã được Kafka xác nhận
+            producer.flush()
+            beat = {HEARTBEAT: cutoff.strftime(FMT)}
+            for topic, parts in partitions.items():
+                for p in parts:
+                    producer.send(topic, key="heartbeat", value=beat, partition=p)
+            save_state(state_path, cutoff)
+            next_beat += 1
+            if int(now - t0_wall) % 10 == 0:
+                print(f"{cutoff}: đã gửi {sent} sự kiện")
+            if cutoff >= stop:
+                break
+        wake = next_beat
+        if nxt is not None:
+            wake = min(wake, wall_time(nxt.time, t0_sim, t0_wall, ALPHA))
+        time.sleep(max(0.0, wake - time.time()))
+    producer.flush()
+    producer.close()
+    print(f"Xong: {sent} sự kiện")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--prepared", type=Path, default=Path("data/prepared"))
+    parser.add_argument("--days", type=int, default=SIM_DAYS, help="số ngày phát, tính từ ngày 0")
+    parser.add_argument("--sample", type=float, default=1.0, help="tỷ lệ khách được phát")
+    parser.add_argument(
+        "--state", type=Path, default=Path("data/replay/state.json"), help="file lưu tiến độ phát"
+    )
+    parser.add_argument(
+        "--create-topics", action="store_true", help="chỉ tạo topic (chạy trước Spark)"
+    )
+    args = parser.parse_args()
+    if args.create_topics:
+        create_topics()
+    else:
+        replay(args.prepared, args.days, args.sample, args.state)

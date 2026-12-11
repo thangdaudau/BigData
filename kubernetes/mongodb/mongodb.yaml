@@ -1,0 +1,45 @@
+# Replica set MongoDB 3 thành viên. Operator MongoDB đọc tài nguyên này rồi tự dựng
+# StatefulSet, khởi tạo replica set, tạo user và Secret chứa chuỗi kết nối.
+# Mật khẩu của user nằm trong Secret fraud-user-password, tạo bằng lệnh trong ../README.md.
+apiVersion: mongodbcommunity.mongodb.com/v1
+kind: MongoDBCommunity
+metadata:
+  name: fraud-mongo
+spec:
+  members: 3
+  type: ReplicaSet
+  version: "7.0.14" # cùng phiên bản với docker-compose.dev.yml
+  security:
+    authentication:
+      modes: ["SCRAM"]
+  users:
+    - name: fraud
+      db: admin
+      passwordSecretRef:
+        name: fraud-user-password
+      roles:
+        - name: readWrite
+          db: fraud # MONGO_DB trong src/fraud_lambda/config.py
+      scramCredentialsSecretName: fraud-scram
+  statefulSet:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: mongod
+              resources:
+                requests:
+                  cpu: 500m
+                  memory: 2Gi
+                limits:
+                  memory: 2Gi
+          affinity:
+            # Ưu tiên đặt 3 thành viên lên 3 máy khác nhau
+            podAntiAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 100
+                  podAffinityTerm:
+                    topologyKey: kubernetes.io/hostname
+                    labelSelector:
+                      matchLabels:
+                        app: fraud-mongo-svc

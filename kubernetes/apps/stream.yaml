@@ -1,0 +1,44 @@
+# Speed Layer: 3 truy vấn bronze + truy vấn chấm điểm trong cùng một driver (jobs/stream.py).
+# Chạy liên tục; Spark Operator dựng lại driver khi driver dừng.
+apiVersion: sparkoperator.k8s.io/v1beta2
+kind: SparkApplication
+metadata:
+  name: stream
+spec:
+  type: Python
+  pythonVersion: "3"
+  mode: cluster
+  image: fraud-lambda
+  imagePullPolicy: IfNotPresent
+  mainApplicationFile: local:///opt/spark/apps/src/fraud_lambda/jobs/stream.py
+  sparkVersion: 4.2.1
+  restartPolicy:
+    type: Always
+    onFailureRetryInterval: 10
+    onSubmissionFailureRetryInterval: 20
+  driver:
+    cores: 1
+    memory: 2g
+    serviceAccount: spark-operator-spark
+    envFrom:
+      - configMapRef:
+          name: fraud-config
+    env:
+      - name: MONGO_URI
+        valueFrom:
+          secretKeyRef:
+            name: fraud-mongo-admin-fraud
+            key: connectionString.standard
+  executor:
+    instances: 2
+    cores: 2
+    memory: 2g
+    envFrom:
+      - configMapRef:
+          name: fraud-config
+    env:
+      - name: MONGO_URI
+        valueFrom:
+          secretKeyRef:
+            name: fraud-mongo-admin-fraud
+            key: connectionString.standard

@@ -1,0 +1,43 @@
+# Bộ điều phối Batch Layer: đọc `meta` trong MongoDB, tạo SparkApplication chạy batch cho
+# từng ngày đã đóng (jobs/daily.py) và huấn luyện lại mỗi 7 ngày (jobs/train.py).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orchestrator
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate # không bao giờ có hai bộ điều phối cùng chạy
+  selector:
+    matchLabels:
+      app: orchestrator
+  template:
+    metadata:
+      labels:
+        app: orchestrator
+    spec:
+      serviceAccountName: orchestrator
+      containers:
+        - name: orchestrator
+          image: fraud-lambda
+          command: ["python3", "-m", "fraud_lambda.orchestrator"]
+          envFrom:
+            - configMapRef:
+                name: fraud-config
+          env:
+            - name: MONGO_URI
+              valueFrom:
+                secretKeyRef:
+                  name: fraud-mongo-admin-fraud
+                  key: connectionString.standard
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 185 # user spark của image apache/spark
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false

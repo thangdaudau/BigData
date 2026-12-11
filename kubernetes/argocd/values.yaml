@@ -1,0 +1,6 @@
+# Giá trị Helm khi cài Argo CD (chart argo-cd 10.20.9, Argo CD v3.6.6), lệnh trong ../README.md.
+# Đăng nhập bằng tài khoản admin; không dùng SSO (Dex) và thông báo (notifications).
+dex:
+  enabled: false
+notifications:
+  enabled: false

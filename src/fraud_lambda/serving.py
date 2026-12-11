@@ -1,0 +1,190 @@
+"""Serving Layer trên MongoDB: tên collection, index, trạng thái điều phối trong `meta`."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Iterator
+from datetime import datetime
+from functools import cache
+from typing import TYPE_CHECKING, Any
+
+from pymongo import ASCENDING, MongoClient, ReplaceOne
+from pymongo.collection import Collection
+from pymongo.database import Database
+
+from fraud_lambda.config import MONGO_DB, MONGO_URI, SCORED_TTL_SECONDS
+
+if TYPE_CHECKING:
+    from pyspark.sql import DataFrame, Row, SparkSession
+    from pyspark.sql.types import StructType
+
+Doc = dict[str, Any]
+
+HOURLY_BATCH = "customer_hourly_batch"
+HOURLY_SPEED = "customer_hourly_speed"
+TERMINAL = "terminal_features"
+SCORED = "scored_transactions"
+DAILY_METRICS = "daily_metrics"
+DAILY_STATS = "daily_stats"
+# Chỉ số vận hành của Speed Layer (mục 4.2): tiến trình từng micro-batch, độ trễ đầu-cuối
+STREAM_PROGRESS = "stream_progress"
+SPEED_LATENCY = "speed_latency"
+META = "meta"
+
+# Độ trễ đếm theo ô rộng 0,1 giây: khóa "k" là số giao dịch có độ trễ trong [k/10, (k+1)/10)
+LATENCY_BUCKET_SECONDS = 0.1
+# Chỉ số vận hành giữ 30 ngày thật
+METRICS_TTL_SECONDS = 30 * 86400
+
+BULK_SIZE = 1000
+
+
+@cache
+def db() -> Database[Doc]:
+    """Database của hệ thống; mỗi tiến trình (driver, executor) một client."""
+    client: MongoClient[Doc] = MongoClient(MONGO_URI, tz_aware=False)
+    return client[MONGO_DB]
+
+
+def ensure_indexes() -> None:
+    d = db()
+    for name in (HOURLY_BATCH, HOURLY_SPEED):
+        d[name].create_index([("customer_id", ASCENDING), ("hour", ASCENDING)])
+        d[name].create_index("hour")
+    d[TERMINAL].create_index("day")
+    d[SCORED].create_index("event_time")
+    d[SCORED].create_index("scored_at", expireAfterSeconds=SCORED_TTL_SECONDS)
+    for name in (STREAM_PROGRESS, SPEED_LATENCY):
+        d[name].create_index("at", expireAfterSeconds=METRICS_TTL_SECONDS)
+
+
+def hourly_id(customer_id: str, hour: datetime) -> str:
+    return f"{customer_id}|{hour:%Y-%m-%dT%H}"
+
+
+def terminal_id_key(terminal_id: int, day: datetime) -> str:
+    return f"{terminal_id}|{day:%Y-%m-%d}"
+
+
+def upsert_many(coll: Collection[Doc], docs: Iterable[Doc]) -> None:
+    """Thay thế theo `_id` (thêm mới nếu chưa có), theo từng lô."""
+    ops: list[ReplaceOne[Doc]] = []
+    for doc in docs:
+        ops.append(ReplaceOne({"_id": doc["_id"]}, doc, upsert=True))
+        if len(ops) == BULK_SIZE:
+            coll.bulk_write(ops, ordered=False)
+            ops = []
+    if ops:
+        coll.bulk_write(ops, ordered=False)
+
+
+def write_dataframe(df: DataFrame, collection: str, to_doc: Callable[[Row], Doc]) -> None:
+    """Upsert từng dòng của `df` (đổi bằng `to_doc`) vào `collection`, chạy trên executor."""
+
+    def write(rows: Iterator[Row]) -> None:
+        upsert_many(db()[collection], (to_doc(r) for r in rows))
+
+    df.foreachPartition(write)
+
+
+def read_dataframe(
+    spark: SparkSession,
+    collection: str,
+    filters: list[Doc],
+    schema: StructType,
+) -> DataFrame:
+    """Đọc phân tán: mỗi bộ lọc trong `filters` là một partition, executor đọc bằng pymongo."""
+    names = schema.fieldNames()
+
+    def read(f: Doc) -> Iterator[tuple[Any, ...]]:
+        for doc in db()[collection].find(f, {n: 1 for n in names}):
+            yield tuple(doc.get(n) for n in names)
+
+    rdd = spark.sparkContext.parallelize(filters, max(1, len(filters))).flatMap(read)
+    return spark.createDataFrame(rdd, schema)
+
+
+# --- chỉ số vận hành ---
+
+
+def latency_buckets(latencies: Iterable[float]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for s in latencies:
+        k = str(max(0, int(s / LATENCY_BUCKET_SECONDS)))
+        counts[k] = counts.get(k, 0) + 1
+    return counts
+
+
+def latency_quantiles(buckets: dict[str, int], qs: Iterable[float]) -> list[float]:
+    """Phân vị độ trễ (giây, cận trên của ô) từ số đếm theo ô."""
+    items = sorted((int(k), n) for k, n in buckets.items())
+    total = sum(n for _, n in items)
+    out: list[float] = []
+    for q in qs:
+        seen = 0
+        for k, n in items:
+            seen += n
+            if seen >= q * total:
+                out.append(round((k + 1) * LATENCY_BUCKET_SECONDS, 1))
+                break
+    return out
+
+
+def record_latency(batch_id: int, source: str, at: datetime, latencies: list[float]) -> None:
+    """Số đếm độ trễ của một micro-batch; ghi lại cùng `_id` nếu micro-batch chạy lại."""
+    if latencies:
+        db()[SPEED_LATENCY].replace_one(
+            {"_id": f"{batch_id}:{source}"},
+            {
+                "batch": batch_id,
+                "source": source,
+                "at": at,
+                "n": len(latencies),
+                "buckets": latency_buckets(latencies),
+            },
+            upsert=True,
+        )
+
+
+def record_progress(doc: Doc) -> None:
+    """Tiến trình một micro-batch của một truy vấn streaming (`_id` = tên truy vấn:batch)."""
+    db()[STREAM_PROGRESS].replace_one({"_id": doc["_id"]}, doc, upsert=True)
+
+
+# --- meta ---
+
+
+def get_t_batch() -> int:
+    """Chỉ số ngày mới nhất batch đã xử lý xong (-1 nếu chưa có)."""
+    doc = db()[META].find_one({"_id": "batch"})
+    return -1 if doc is None else int(doc["t_batch"])
+
+
+def set_t_batch(day: int) -> None:
+    db()[META].update_one({"_id": "batch"}, {"$max": {"t_batch": day}}, upsert=True)
+
+
+def update_marks(topic: str, marks: dict[int, datetime]) -> None:
+    """Ghi mốc heartbeat đã xử lý xong của từng partition (chỉ tăng)."""
+    if marks:
+        db()[META].update_one(
+            {"_id": "marks"},
+            {"$max": {f"{topic}.{p}": t for p, t in marks.items()}},
+            upsert=True,
+        )
+
+
+def read_marks() -> dict[str, dict[int, datetime]]:
+    doc = db()[META].find_one({"_id": "marks"}) or {}
+    return {
+        topic: {int(p): t for p, t in parts.items()}
+        for topic, parts in doc.items()
+        if topic != "_id"
+    }
+
+
+def get_meta(key: str) -> Doc | None:
+    return db()[META].find_one({"_id": key})
+
+
+def set_meta(key: str, fields: Doc) -> None:
+    db()[META].update_one({"_id": key}, {"$set": fields}, upsert=True)

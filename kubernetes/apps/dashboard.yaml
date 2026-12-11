@@ -1,0 +1,70 @@
+# Dashboard Streamlit đọc MongoDB. Mở từ máy cá nhân:
+# kubectl port-forward -n fraud svc/dashboard 8501:8501, rồi vào http://localhost:8501
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dashboard
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dashboard
+  template:
+    metadata:
+      labels:
+        app: dashboard
+    spec:
+      containers:
+        - name: dashboard
+          image: fraud-lambda
+          command:
+            - streamlit
+            - run
+            - /opt/spark/apps/src/fraud_lambda/dashboard/app.py
+            - --server.port=8501
+            - --server.address=0.0.0.0
+            - --server.headless=true
+          ports:
+            - name: http
+              containerPort: 8501
+          envFrom:
+            - configMapRef:
+                name: fraud-config
+          env:
+            - name: MONGO_URI
+              valueFrom:
+                secretKeyRef:
+                  name: fraud-mongo-admin-fraud
+                  key: connectionString.standard
+            # Streamlit ghi file tạm; hệ thống file gốc chỉ đọc, nên /tmp là thư mục riêng
+            - name: HOME
+              value: /tmp
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 185 # user spark của image apache/spark
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dashboard
+spec:
+  selector:
+    app: dashboard
+  ports:
+    - name: http
+      port: 8501
+      targetPort: http

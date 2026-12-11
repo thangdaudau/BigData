@@ -1,0 +1,28 @@
+# Cấu hình kube-linter (kubernetes/check.py). Bộ kiểm tra mặc định, riêng phần tài nguyên dùng quy
+# tắc của dự án: container phải có CPU request, memory request và memory limit; CPU limit để trống.
+checks:
+  exclude:
+    - unset-cpu-requirements
+    - unset-memory-requirements
+customChecks:
+  - name: cpu-request
+    template: cpu-requirements
+    params:
+      requirementsType: request
+      lowerBoundMillis: 0
+      upperBoundMillis: 0
+    remediation: Đặt resources.requests.cpu.
+  - name: memory-request
+    template: memory-requirements
+    params:
+      requirementsType: request
+      lowerBoundMB: 0
+      upperBoundMB: 0
+    remediation: Đặt resources.requests.memory.
+  - name: memory-limit
+    template: memory-requirements
+    params:
+      requirementsType: limit
+      lowerBoundMB: 0
+      upperBoundMB: 0
+    remediation: Đặt resources.limits.memory.
