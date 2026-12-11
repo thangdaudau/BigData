@@ -24,7 +24,7 @@ data/runs/
 
 # Cấu hình cá nhân
 .claude/
-.obsidian/workspace.json
+.obsidian/
 .vscode/
 
 # Misc
