@@ -70,7 +70,7 @@ def write_day(df: DataFrame, path: str, day: int) -> None:
 
 
 def normalize_day(spark: SparkSession, source: str, day: int) -> dict[str, int]:
-    """Bước 1: bronze ngày `day` → silver và quarantine; trả về số bản ghi từng loại."""
+    """Bước 2: bronze ngày `day` → silver và quarantine; trả về số bản ghi từng loại."""
     bronze = read_bronze(spark, TX_TOPIC[source]).where(F.col("day") == F.lit(sim_day(day)))
     common = to_common(bronze, source).cache()
     n_bronze = common.count()
@@ -234,20 +234,21 @@ def run_day(spark: SparkSession, day: int) -> None:
     started = time.time()
     laps = serving.Laps()
     serving.ensure_indexes()
+    lab = labels(spark).cache()
+    # Bước 1: đặc trưng terminal cho ngày D + 2 (cửa sổ trước ngày 0 thì không có giao dịch nào)
+    target = day + FEATURES_AHEAD_DAYS
+    if target >= TERMINAL_DELAY_DAYS:
+        serving.write_dataframe(terminal_for(spark, target, lab), serving.TERMINAL, terminal_doc)
+    laps("terminal")
+
     counts = {s: normalize_day(spark, s, day) for s in SOURCES}
     laps("normalize")
 
-    # Bước 2: tổng hợp khách hàng theo giờ của ngày D
+    # Bước 3: tổng hợp khách hàng theo giờ của ngày D
     for s in SOURCES:
         hourly = hourly_aggregates(read_silver(spark, s, day, day))
         serving.write_dataframe(hourly, serving.HOURLY_BATCH, hourly_doc)
     laps("hourly")
-
-    lab = labels(spark).cache()
-    # Bước 3: đặc trưng terminal cho ngày D + 2
-    target = day + FEATURES_AHEAD_DAYS
-    serving.write_dataframe(terminal_for(spark, target, lab), serving.TERMINAL, terminal_doc)
-    laps("terminal")
 
     for s in SOURCES:
         # Bước 4: đặc trưng của ngày D

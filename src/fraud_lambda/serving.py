@@ -37,6 +37,14 @@ LATENCY_BUCKET_SECONDS = 0.1
 # Chỉ số vận hành giữ 30 ngày thật
 METRICS_TTL_SECONDS = 30 * 86400
 
+# Index phủ của truy vấn đọc tổng hợp giờ ở Speed Layer (jobs/speed.py, prior_hourly)
+HOURLY_BATCH_INDEX = [
+    ("customer_id", ASCENDING),
+    ("hour", ASCENDING),
+    ("nb_tx", ASCENDING),
+    ("sum_amount", ASCENDING),
+]
+
 BULK_SIZE = 1000
 # Mã lỗi IndexNotFound của MongoDB
 INDEX_NOT_FOUND = 27
@@ -65,8 +73,9 @@ def ensure_ttl_index(coll: Collection[Doc], field: str, seconds: int) -> None:
 
 def ensure_indexes() -> None:
     d = db()
+    d[HOURLY_BATCH].create_index(HOURLY_BATCH_INDEX)
+    d[HOURLY_SPEED].create_index([("customer_id", ASCENDING), ("hour", ASCENDING)])
     for name in (HOURLY_BATCH, HOURLY_SPEED):
-        d[name].create_index([("customer_id", ASCENDING), ("hour", ASCENDING)])
         d[name].create_index("hour")
     d[TERMINAL].create_index("day")
     d[SCORED].create_index("event_time")
@@ -179,6 +188,12 @@ def record_latency(
             },
             upsert=True,
         )
+
+
+def scored_before(tx_ids: list[str], batch_id: int) -> list[str]:
+    """Các mã trong `tx_ids` đã được micro-batch trước `batch_id` ghi vào `scored_transactions`."""
+    found = db()[SCORED].find({"_id": {"$in": tx_ids}, "batch_id": {"$lt": batch_id}}, {"_id": 1})
+    return [doc["_id"] for doc in found]
 
 
 def record_progress(doc: Doc) -> None:
