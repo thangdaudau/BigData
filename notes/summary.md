@@ -36,7 +36,7 @@ Các thành phần cần hoàn thành:
 
 - **Thu thập (Apache Kafka)**: tiếp nhận dòng giao dịch của hai hệ thống thẻ (mục 2.2) và dòng nhãn phản hồi sau khiếu nại hoặc điều tra (mục 2.1), làm bộ đệm giữa nguồn phát và các tầng xử lý.
 
-- **Lưu trữ gốc (Amazon S3)**: Data Lake trên object storage, thay cho cụm HDFS, chia ba vùng: bản tin nguyên dạng của từng nguồn, giao dịch đã chuẩn hóa của từng nguồn, và bảng đặc trưng cùng mô hình (mục 3.1). Dữ liệu lưu dạng **Apache Parquet** nén **Snappy**, phân vùng theo ngày (`day=YYYY-MM-DD`).
+- **Lưu trữ gốc (Amazon S3)**: Data Lake trên object storage, chia ba vùng: bản tin nguyên dạng của từng nguồn, giao dịch đã chuẩn hóa của từng nguồn, và bảng đặc trưng cùng mô hình (mục 3.1). Dữ liệu lưu dạng **Apache Parquet** nén **Snappy**, phân vùng theo ngày (`day=YYYY-MM-DD`).
 
 - **Batch Layer (Spark + Spark MLlib)**: sau mỗi ngày mô phỏng, chuẩn hóa dữ liệu của hai nguồn, tính các tổng hợp lịch sử phục vụ chấm điểm và các thống kê cho Dashboard; mỗi 7 ngày mô phỏng, huấn luyện lại cho mỗi nguồn một mô hình **Random Forest** (mục 3.2) và đánh giá bằng PR-AUC, Card Precision@k (định nghĩa ở mục 4.1).
 
@@ -285,7 +285,7 @@ Mã giao dịch, mã khách hàng, mã terminal và thời điểm giao dịch k
     - `CUSTOMER_ID_AVG_AMOUNT_nDAY_WINDOW`: tổng số tiền chia cho số giao dịch của khách trong cửa sổ $n$ ngày.
     - `CUSTOMER_ID_AMOUNT_RATIO_30DAY_WINDOW`: số tiền của giao dịch chia cho `CUSTOMER_ID_AVG_AMOUNT_30DAY_WINDOW`, cho biết giao dịch lớn gấp mấy lần mức chi quen thuộc của khách.
 
-    **Cửa sổ khách hàng làm tròn theo giờ**: với giao dịch tại thời điểm $t$ thuộc giờ $h$, cửa sổ $n$ ngày gồm mọi giao dịch của khách từ đầu giờ $h - (24n - 1)$ đến $t$, **kể cả giao dịch hiện tại**, lệch so với cửa sổ gốc [3] dưới 1 giờ. Làm tròn theo giờ để tính được đặc trưng từ các tổng hợp theo giờ (mục 3.4).
+    **Cửa sổ khách hàng làm tròn theo giờ**: với giao dịch tại thời điểm $t$ thuộc giờ $h$, cửa sổ $n$ ngày gồm mọi giao dịch của khách từ đầu giờ $h - (24n - 1)$ đến $t$, **kể cả giao dịch hiện tại**. Làm tròn theo giờ để tính được đặc trưng từ các tổng hợp theo giờ (mục 3.4).
 
     Với nguồn B, thời điểm giao dịch là giá trị được gán (mục 2.2) và mỗi khách trung bình chỉ có ≈ 6 giao dịch trong cửa sổ 30 ngày. Vì vậy ba biến đếm và hai biến của cửa sổ 1 ngày gần như không mang tín hiệu; phần có ích là mức chi trung bình 30 ngày và biến tỷ lệ số tiền tính từ nó.
 
@@ -298,7 +298,7 @@ Mã giao dịch, mã khách hàng, mã terminal và thời điểm giao dịch k
 
     (bằng 0 nếu terminal không có giao dịch nào trong cửa sổ).
 
-    **Cửa sổ terminal dịch lùi theo độ trễ nhãn** [3]: giao dịch quá gần hiện tại chưa có nhãn, nếu đưa vào sẽ bị đếm nhầm là hợp pháp. Batch tính sẵn các biến cho giao dịch của ngày $X$ khi ngày $X - 2$ đóng (mục 3.2); lúc đó nhãn mới đủ cho giao dịch đến hết ngày $X - 2 - d$. Vì vậy cửa sổ $n$ ngày của terminal kết thúc ở ngày $X - (d + 2) = X - 9$, và chỉ dùng nhãn có `FEEDBACK_DATETIME` không muộn hơn ngày $X - 2$.
+    **Cửa sổ terminal dịch lùi theo độ trễ nhãn** [3]: cửa sổ chỉ gồm các giao dịch đã có đủ nhãn. Batch tính sẵn các biến cho giao dịch của ngày $X$ khi ngày $X - 2$ đóng (mục 3.2); lúc đó nhãn mới đủ cho giao dịch đến hết ngày $X - 2 - d$. Vì vậy cửa sổ $n$ ngày của terminal kết thúc ở ngày $X - (d + 2) = X - 9$, và chỉ dùng nhãn có `FEEDBACK_DATETIME` không muộn hơn ngày $X - 2$.
 
 **Quy tắc nhất quán**: các định nghĩa trên được cài đặt trong **một module dùng chung**. Batch Layer dùng nó để tạo tập huấn luyện, Speed Layer dùng nó để chấm điểm, nên đặc trưng ở hai nơi có cùng ý nghĩa.
 
@@ -344,7 +344,7 @@ Toàn bộ lượt chạy kéo dài ≈ 11 giờ 30 phút thật, nên mọi th�
 
 #### b. Data Lake trên S3
 
-- **Vai trò**: lưu trữ đối tượng, thay cho cụm HDFS. Vùng bronze là nguồn dữ liệu gốc (master dataset) của Batch Layer; hai vùng còn lại là dữ liệu dẫn xuất, luôn tính lại được từ bronze.
+- **Vai trò**: vùng bronze là nguồn dữ liệu gốc (master dataset) của Batch Layer; hai vùng còn lại là dữ liệu dẫn xuất, luôn tính lại được từ bronze.
 
 - **Ba vùng dữ liệu** [9], trong bucket `fraud-lake-<số tài khoản AWS>` (Spark truy cập qua S3A, `s3a://<bucket>/`), đều phân vùng theo ngày mô phỏng (`day=YYYY-MM-DD`):
 
@@ -405,7 +405,7 @@ Toàn bộ lượt chạy kéo dài ≈ 11 giờ 30 phút thật, nên mọi th�
 - **Tác vụ 2, chạy mỗi 7 ngày mô phỏng kể từ ngày 27**, chạy song song và không chặn Tác vụ 1. Không đặt hạn: lần nào chạy lâu thì cứ chạy tiếp, xong thì xuất bản mô hình, lần kế tiếp bắt đầu ngay sau đó. Các bước sau làm cho từng nguồn:
 
   1. **Đọc đặc trưng và ghép nhãn**: đọc `gold/features/<nguồn>` của các ngày cần dùng, Left Join với `bronze/fraud_labels` theo `tx_id` (ở bản ghi nhãn, `tx_id` được dựng từ `SOURCE` và `TRANSACTION_ID` theo quy tắc tiền tố ở mục 3.1), chỉ lấy giao dịch đã qua độ trễ 7 ngày (đã có đủ nhãn). Giao dịch không có nhãn phản hồi được gán `TX_FRAUD = 0`.
-  2. **Chia tập theo thời gian** [4]: tập kiểm tra là 7 ngày gần nhất có đủ nhãn; bỏ trống 7 ngày trước đó (bằng độ trễ nhãn); tập huấn luyện là tối đa $W = 60$ ngày ngay trước khoảng trống ([4] dùng $W = 7$). Muốn huấn luyện trên toàn bộ lịch sử chỉ cần tăng $W$. Không chia ngẫu nhiên, để mô hình không học trên dữ liệu "tương lai". Lượt thử ngắn đặt biến môi trường `TRAIN_FIRST_DAY=8`, `TEST_DAYS=1`, `TRAIN_GAP_DAYS=0`: khi ngày 8 đóng, mô hình học trên ngày 0 và kiểm tra trên ngày 1.
+  2. **Chia tập theo thời gian** [4]: tập kiểm tra là 7 ngày gần nhất có đủ nhãn; bỏ trống 7 ngày trước đó (bằng độ trễ nhãn); tập huấn luyện là tối đa $W = 60$ ngày ngay trước khoảng trống. Lượt thử ngắn đặt biến môi trường `TRAIN_FIRST_DAY=8`, `TEST_DAYS=1`, `TRAIN_GAP_DAYS=0`: khi ngày 8 đóng, mô hình học trên ngày 0 và kiểm tra trên ngày 1.
   3. **Huấn luyện**: `VectorAssembler` → `RandomForestClassifier` (50 cây, độ sâu tối đa 10). Mô hình của nguồn B có thêm `StringIndexer` ở đầu để đổi các thuộc tính dạng chữ thành số; giá trị chưa gặp lúc huấn luyện được xếp vào một chỉ số riêng.
   4. **Đánh giá** trên tập kiểm tra bằng các chỉ số ở mục 4.1.
   5. **Xuất bản**: ghi `PipelineModel` lên `gold/models/<nguồn>/<phiên bản>/` (phiên bản đặt theo ngày huấn luyện, vd `day027`), rồi ghi phiên bản mới cùng kết quả đánh giá và thời gian chạy của nó vào collection `meta`, và đặt nó làm phiên bản hiện hành của nguồn đó. Speed Layer thấy phiên bản mới thì nạp lại; trong lúc huấn luyện, Speed Layer tiếp tục dùng mô hình cũ.
@@ -425,9 +425,9 @@ Toàn bộ lượt chạy kéo dài ≈ 11 giờ 30 phút thật, nên mọi th�
 
   Các micro-batch chạy tuần tự, nên khi micro-batch sau bắt đầu, tổng hợp của micro-batch trước đã nằm sẵn trong `customer_hourly_speed`.
 
-- **Thực thi**: mỗi micro-batch chỉ vài nghìn bản ghi, nên được xử lý trong một partition của Spark (một phần dữ liệu do một task xử lý). Phiên Spark của truy vấn tắt ba cơ chế chỉ có lợi với dữ liệu lớn: AQE (Adaptive Query Execution, đổi kế hoạch truy vấn giữa chừng theo kích thước dữ liệu thật), broadcast join (gửi bảng nhỏ tới mọi executor bằng một job riêng) và whole-stage codegen (sinh và biên dịch mã Java cho từng kế hoạch). Các bảng tra từ Serving Layer chuyển vào Spark ở định dạng cột Apache Arrow, để JVM đọc thẳng mà không cần tiến trình Python ở executor giải mã. Hai nguồn A và B của cùng micro-batch được xử lý song song trên hai luồng của driver, vì phần lớn thời gian mỗi nguồn là chờ JVM (tối ưu kế hoạch, chạy job) và chờ MongoDB. Mọi phiên Spark tắt việc ghi vị trí dòng code Python vào từng lệnh gọi DataFrame (`spark.python.sql.dataFrameDebugging.enabled = false`). Checkpoint streaming trên S3 ghi thẳng file đích (`AbortableStreamBasedCheckpointFileManager`) thay vì ghi file tạm rồi đổi tên, vì đổi tên trên S3 là chép lại cả file. Phần lớn thời gian một micro-batch là chi phí cố định (dựng kế hoạch truy vấn, lập lịch job), không phụ thuộc số bản ghi.
+- **Thực thi**: mỗi micro-batch chỉ vài nghìn bản ghi, nên được xử lý trong một partition của Spark (một phần dữ liệu do một task xử lý). Phiên Spark của truy vấn tắt ba cơ chế chỉ có lợi với dữ liệu lớn: AQE (Adaptive Query Execution, đổi kế hoạch truy vấn giữa chừng theo kích thước dữ liệu thật), broadcast join (gửi bảng nhỏ tới mọi executor bằng một job riêng) và whole-stage codegen (sinh và biên dịch mã Java cho từng kế hoạch). Các bảng tra từ Serving Layer chuyển vào Spark ở định dạng cột Apache Arrow, để JVM đọc thẳng mà không cần tiến trình Python ở executor giải mã. Hai nguồn A và B của cùng micro-batch được xử lý song song trên hai luồng của driver, vì phần lớn thời gian mỗi nguồn là chờ JVM (tối ưu kế hoạch, chạy job) và chờ MongoDB. Mọi phiên Spark tắt việc ghi vị trí dòng code Python vào từng lệnh gọi DataFrame (`spark.python.sql.dataFrameDebugging.enabled = false`). Checkpoint streaming trên S3 ghi thẳng vào file đích (`AbortableStreamBasedCheckpointFileManager`). Phần lớn thời gian một micro-batch là chi phí cố định (dựng kế hoạch truy vấn, lập lịch job), không phụ thuộc số bản ghi.
 
-- **Không dùng watermark của Spark**: trạng thái theo khách hàng nằm trong MongoDB, Spark không giữ trạng thái nào. Giao dịch đến trễ vẫn được chấm điểm và cộng vào đúng giờ của nó.
+- **Giao dịch đến trễ**: trạng thái theo khách hàng nằm trong MongoDB, Spark không giữ trạng thái nào. Giao dịch đến trễ vẫn được chấm điểm và cộng vào đúng giờ của nó.
 
 - **Độ trễ mục tiêu**: 1–2 giây từ Kafka đến lúc có điểm, đo theo mục 4.2. Lượt đo trên cụm AWS (code ở commit `3d80254`, phát lại 2 ngày ở $\alpha = 382$, có mô hình, 357.181 giao dịch): p50/p95/p99 = 1,3 / 1,9 / 4,5 giây, micro-batch trung vị 1,19 giây; bỏ 90 giây khởi động đầu thì p99 = 2,0 giây.
 
@@ -462,7 +462,7 @@ Toàn bộ lượt chạy kéo dài ≈ 11 giờ 30 phút thật, nên mọi th�
 | A:20321 | 2018-09-23 15h | 1 | 45,30 |
 | A:20321 | 2018-09-23 23h | 1 | 52,47 |
 
-  Để tính đặc trưng $n$ ngày, lấy các document của khách trong cửa sổ (mục 2.4) rồi cộng lại: `NB_TX` là tổng `nb_tx`, `AVG_AMOUNT` là tổng `sum_amount` chia tổng `nb_tx` (lưu tổng thay vì trung bình vì trung bình không cộng được). Khách của nguồn A có khoảng 2 giao dịch mỗi ngày (khách của nguồn B ít hơn nhiều), nên cửa sổ 30 ngày có tối đa khoảng 60 document khác rỗng.
+  Để tính đặc trưng $n$ ngày, lấy các document của khách trong cửa sổ (mục 2.4) rồi cộng lại: `NB_TX` là tổng `nb_tx`, `AVG_AMOUNT` là tổng `sum_amount` chia tổng `nb_tx`. Khách của nguồn A có khoảng 2 giao dịch mỗi ngày (khách của nguồn B ít hơn nhiều), nên cửa sổ 30 ngày có tối đa khoảng 60 document khác rỗng.
 
 - **Quy tắc hợp nhất Batch và Speed**: với mỗi giờ trong cửa sổ, nếu ngày của giờ đó $\le$ `T_batch` thì lấy từ `customer_hourly_batch`, ngược lại lấy từ `customer_hourly_speed`. Hai nguồn không bao giờ cùng phụ trách một ngày, nên không có giao dịch nào bị đếm hai lần.
 
