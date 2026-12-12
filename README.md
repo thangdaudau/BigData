@@ -54,7 +54,7 @@ kubernetes/              Manifest trên cụm, Argo CD áp từ git (kubernetes/
 .kube-linter.yaml        Quy tắc kiểm tra manifest
 .github/workflows/ci.yml CI (chương 9)
 notes/summary.md         Thiết kế chi tiết, bản nháp báo cáo
-reports/                 Slide trình bày (slides.md, slides.pptx) và template
+reports/                 Template slide trình bày
 pyproject.toml, uv.lock  Dependency, cấu hình ruff, pyright, pytest
 ```
 
