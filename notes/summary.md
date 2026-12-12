@@ -36,7 +36,7 @@ Các thành phần cần hoàn thành:
 
 - **Thu thập (Apache Kafka)**: tiếp nhận dòng giao dịch của hai hệ thống thẻ (mục 2.2) và dòng nhãn phản hồi sau khiếu nại hoặc điều tra (mục 2.1), làm bộ đệm giữa nguồn phát và các tầng xử lý.
 
-- **Lưu trữ gốc (MinIO)**: Data Lake trên object storage chuẩn S3, thay cho cụm HDFS, chia ba vùng: bản tin nguyên dạng của từng nguồn, giao dịch đã chuẩn hóa của từng nguồn, và bảng đặc trưng cùng mô hình (mục 3.1). Dữ liệu lưu dạng **Apache Parquet** nén **Snappy**, phân vùng theo ngày (`day=YYYY-MM-DD`).
+- **Lưu trữ gốc (Amazon S3)**: Data Lake trên object storage, thay cho cụm HDFS, chia ba vùng: bản tin nguyên dạng của từng nguồn, giao dịch đã chuẩn hóa của từng nguồn, và bảng đặc trưng cùng mô hình (mục 3.1). Dữ liệu lưu dạng **Apache Parquet** nén **Snappy**, phân vùng theo ngày (`day=YYYY-MM-DD`).
 
 - **Batch Layer (Spark + Spark MLlib)**: sau mỗi ngày mô phỏng, chuẩn hóa dữ liệu của hai nguồn, tính các tổng hợp lịch sử phục vụ chấm điểm và các thống kê cho Dashboard; mỗi 7 ngày mô phỏng, huấn luyện lại cho mỗi nguồn một mô hình **Random Forest** (mục 3.2) và đánh giá bằng PR-AUC, Card Precision@k (định nghĩa ở mục 4.1).
 
@@ -226,7 +226,7 @@ Hai nguồn cộng lại ≈ **32,7 triệu giao dịch**.
 
 **Hai đồng hồ**: hệ thống phân biệt rõ hai loại thời gian.
 
-- **Thời gian mô phỏng** (_event time_): thời điểm giao dịch và thời điểm phản hồi ghi trong bản tin, trong khoảng 2018-04-01 → 2018-09-30. Giá trị này **không bị ghi đè**.
+- **Thời gian mô phỏng** (_event time_): thời điểm giao dịch và thời điểm phản hồi ghi trong bản tin, trong khoảng 2018-04-01 → 2018-09-30. Giá trị này **không bị ghi đè**. Ngày mô phỏng được đánh số từ 0: ngày 0 là 2018-04-01, ngày 182 là 2018-09-30.
 - **Thời gian thật** (_wall-clock time_): đồng hồ của máy đang chạy hệ thống.
 
 **Phát lại theo thời gian nén**: bộ phát lại (replay producer) đóng vai các nguồn phát (hai hệ thống thẻ và nguồn nhãn), chạy tách khỏi hệ thống và ghi thẳng vào Kafka; nó nén toàn bộ 183 ngày mô phỏng vào **≈ 11 giờ 30 phút thật**, với hệ số nén:
@@ -298,13 +298,13 @@ Mã giao dịch, mã khách hàng, mã terminal và thời điểm giao dịch k
 
     (bằng 0 nếu terminal không có giao dịch nào trong cửa sổ).
 
-    **Cửa sổ terminal dịch lùi theo độ trễ nhãn** [3]: giao dịch quá gần hiện tại chưa có nhãn, nếu đưa vào sẽ bị đếm nhầm là hợp pháp. Vì vậy cửa sổ $n$ ngày của terminal kết thúc trước ngày giao dịch khoảng $d$ ngày. Batch tính sẵn các biến này mỗi ngày từ nhãn đã có trong Data Lake; nhãn về muộn hơn thời điểm tính thì không được tính vào.
+    **Cửa sổ terminal dịch lùi theo độ trễ nhãn** [3]: giao dịch quá gần hiện tại chưa có nhãn, nếu đưa vào sẽ bị đếm nhầm là hợp pháp. Batch tính sẵn các biến cho giao dịch của ngày $X$ khi ngày $X - 2$ đóng (mục 3.2); lúc đó nhãn mới đủ cho giao dịch đến hết ngày $X - 2 - d$. Vì vậy cửa sổ $n$ ngày của terminal kết thúc ở ngày $X - (d + 2) = X - 9$, và chỉ dùng nhãn có `FEEDBACK_DATETIME` không muộn hơn ngày $X - 2$.
 
 **Quy tắc nhất quán**: các định nghĩa trên được cài đặt trong **một module dùng chung**. Batch Layer dùng nó để tạo tập huấn luyện, Speed Layer dùng nó để chấm điểm, nên đặc trưng ở hai nơi có cùng ý nghĩa.
 
 ## 3. Kiến trúc dữ liệu lớn theo mô hình Lambda
 
-Kiến trúc Lambda tách xử lý thành ba tầng: **Batch Layer** tính chính xác trên toàn bộ lịch sử nhưng chậm, **Speed Layer** xử lý dữ liệu mới tức thì, và **Serving Layer** hợp nhất kết quả của hai tầng kia để phục vụ truy vấn. Kafka (thu thập) và MinIO (lưu trữ gốc) là hai thành phần nền tảng mà các tầng dùng chung.
+Kiến trúc Lambda tách xử lý thành ba tầng: **Batch Layer** tính chính xác trên toàn bộ lịch sử nhưng chậm, **Speed Layer** xử lý dữ liệu mới tức thì, và **Serving Layer** hợp nhất kết quả của hai tầng kia để phục vụ truy vấn. Kafka (thu thập) và Data Lake trên S3 (lưu trữ gốc) là hai thành phần nền tảng mà các tầng dùng chung.
 
 ```
 Hệ thống thẻ A ─┐
@@ -314,7 +314,7 @@ Hệ thống thẻ B ─┘                         │                      │
                           Speed Layer (Structured          3 truy vấn ghi
                           Streaming): chuẩn hóa,                 │
                           tính đặc trưng, chấm điểm              ▼
-                                          │                MinIO (Parquet)
+                                          │                S3 (Parquet)
                                           │                  bronze: bản tin nguyên dạng
                                           │                  silver: giao dịch đã chuẩn hóa
                                           │                  gold:   đặc trưng, mô hình
@@ -329,9 +329,9 @@ Hệ thống thẻ B ─┘                         │                      │
 
 Toàn bộ lượt chạy kéo dài ≈ 11 giờ 30 phút thật, nên mọi thành phần phải tiếp tục được sau sự cố: bộ phát lại lưu vị trí đã phát, các truy vấn streaming dùng checkpoint của Spark, còn batch xử lý theo từng ngày mô phỏng nên chỉ cần chạy lại ngày bị lỗi.
 
-**Bộ điều phối**: một script đơn giản chạy vòng lặp, đọc collection `meta` trong MongoDB (nơi lưu trạng thái điều phối, mục 3.4) để biết ngày mô phỏng nào đã đóng (mục 3.1) rồi chạy Tác vụ 1 (batch hàng ngày, mục 3.2) cho ngày đó. Từ ngày 28 trở đi (trước đó chưa đủ dữ liệu có nhãn), cứ mỗi 7 ngày mô phỏng, bộ điều phối khởi chạy Tác vụ 2 (huấn luyện lại, mục 3.2); nếu lần trước chưa xong thì đợi lần đó xong rồi mới chạy. Tiến độ được lưu trong `meta`, nên khi khởi động lại, bộ điều phối làm tiếp từ ngày chưa xử lý.
+**Bộ điều phối**: một script đơn giản chạy vòng lặp, đọc collection `meta` trong MongoDB (nơi lưu trạng thái điều phối, mục 3.4) để biết ngày mô phỏng nào đã đóng (mục 3.1) rồi chạy Tác vụ 1 (batch hàng ngày, mục 3.2) cho ngày đó; các ngày chạy lần lượt, ngày sau chỉ bắt đầu khi ngày trước xong. Từ ngày 27 (ngày mô phỏng thứ 28; trước đó chưa đủ dữ liệu có nhãn), cứ mỗi 7 ngày mô phỏng, sau khi Tác vụ 1 của ngày đó xong, bộ điều phối khởi chạy Tác vụ 2 (huấn luyện lại, mục 3.2); nếu lần trước chưa xong thì đợi lần đó xong, và chỉ chạy lần đến hạn mới nhất. Lần huấn luyện lỗi được chạy lại. `T_batch` và lần huấn luyện gần nhất đã xong được lưu trong `meta`, nên khi khởi động lại, bộ điều phối làm tiếp từ ngày chưa xử lý. Mỗi tác vụ là một ứng dụng Spark riêng (mục 5.2).
 
-**Giai đoạn khởi động**: hệ thống bắt đầu với Data Lake và MongoDB rỗng, không nạp sẵn lịch sử. Mô hình đầu tiên chỉ có khi đủ dữ liệu có nhãn cho cách chia train/test ở mục 3.2, tức sau khi ngày mô phỏng thứ 28 đóng (≈ 1,8 giờ thật). Trước đó Speed Layer vẫn tính đặc trưng và cập nhật tổng hợp nhưng chưa chấm điểm. Các mô hình đầu tiên yếu hơn, vì trong khoảng 37 ngày đầu cửa sổ 30 ngày của khách và cửa sổ terminal chưa đủ dữ liệu.
+**Giai đoạn khởi động**: hệ thống bắt đầu với Data Lake và MongoDB rỗng, không nạp sẵn lịch sử. Mô hình đầu tiên chỉ có khi đủ dữ liệu có nhãn cho cách chia train/test ở mục 3.2, tức sau khi ngày 27 đóng (≈ 1,8 giờ thật). Trước đó Speed Layer vẫn tính đặc trưng và cập nhật tổng hợp nhưng chưa chấm điểm. Các mô hình đầu tiên yếu hơn, vì trong khoảng 37 ngày đầu cửa sổ 30 ngày của khách và cửa sổ terminal chưa đủ dữ liệu.
 
 ### 3.1. Thu thập và Lưu trữ gốc
 
@@ -339,15 +339,15 @@ Toàn bộ lượt chạy kéo dài ≈ 11 giờ 30 phút thật, nên mọi th�
 
 - **Vai trò**: cổng tiếp nhận duy nhất cho ba luồng sự kiện: `tx_a`, `tx_b` (giao dịch của từng hệ thống thẻ, giữ nguyên định dạng nguồn) và `fraud_feedbacks` (nhãn).
 
-- **Phân vùng**: hai topic giao dịch dùng mã khách làm message key, nên giao dịch của cùng một khách luôn vào cùng một partition theo đúng thứ tự gửi, và tải chia đều giữa các partition. Topic `fraud_feedbacks` dùng cặp (`SOURCE`, `TRANSACTION_ID`) làm key.
+- **Phân vùng**: mỗi topic có 3 partition. Hai topic giao dịch dùng mã khách làm message key, nên giao dịch của cùng một khách luôn vào cùng một partition theo đúng thứ tự gửi, và tải chia đều giữa các partition. Topic `fraud_feedbacks` dùng cặp (`SOURCE`, `TRANSACTION_ID`) làm key.
 
-- **Bộ đệm**: khi Spark xử lý chậm hơn tốc độ đầu vào (ví dụ lúc cao điểm), sự kiện tích lại trên đĩa của Kafka. Spark giới hạn số bản ghi đọc mỗi micro-batch bằng `maxOffsetsPerTrigger`. Thời gian lưu trên Kafka (retention) dài hơn toàn bộ lượt chạy.
+- **Bộ đệm**: khi Spark xử lý chậm hơn tốc độ đầu vào (ví dụ lúc cao điểm), sự kiện tích lại trên đĩa của Kafka. Spark giới hạn số bản ghi đọc mỗi micro-batch bằng `maxOffsetsPerTrigger`: Speed Layer tối đa 20.000 bản tin, mỗi truy vấn ghi bronze tối đa 2.000 bản tin cho mỗi giây của chu kỳ ghi. Mỗi partition giữ dữ liệu tối đa 7 ngày thật và 4 GiB, dài hơn toàn bộ lượt chạy (một lượt đầy đủ ghi ≈ 3,4 GB vào mỗi partition của `tx_b`, topic lớn nhất).
 
-#### b. Data Lake trên MinIO
+#### b. Data Lake trên S3
 
-- **Vai trò**: lưu trữ đối tượng chuẩn S3, thay cho cụm HDFS. Vùng bronze là nguồn dữ liệu gốc (master dataset) của Batch Layer; hai vùng còn lại là dữ liệu dẫn xuất, luôn tính lại được từ bronze.
+- **Vai trò**: lưu trữ đối tượng, thay cho cụm HDFS. Vùng bronze là nguồn dữ liệu gốc (master dataset) của Batch Layer; hai vùng còn lại là dữ liệu dẫn xuất, luôn tính lại được từ bronze.
 
-- **Ba vùng dữ liệu** [9], trong bucket `s3a://fraud-lake/`, đều phân vùng theo ngày mô phỏng (`day=YYYY-MM-DD`):
+- **Ba vùng dữ liệu** [9], trong bucket `fraud-lake-<số tài khoản AWS>` (Spark truy cập qua S3A, `s3a://<bucket>/`), đều phân vùng theo ngày mô phỏng (`day=YYYY-MM-DD`):
 
 | Vùng   | Thư mục                            | Nội dung                                                                                                               | Bên ghi               |
 | ------ | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | --------------------- |
@@ -358,7 +358,7 @@ Toàn bộ lượt chạy kéo dài ≈ 11 giờ 30 phút thật, nên mọi th�
 | gold   | `gold/features/<nguồn>/`           | Mỗi giao dịch một dòng: `tx_id`, `event_time`, `customer_id` và toàn bộ đầu vào của mô hình (mục 2.4); không chứa nhãn | Tác vụ 1              |
 | gold   | `gold/models/<nguồn>/<phiên bản>/` | Mô hình đã huấn luyện                                                                                                  | Tác vụ 2 (mục 3.2)    |
 
-- **Ghi từ Kafka xuống bronze**: ba truy vấn Spark Structured Streaming riêng, mỗi truy vấn đọc một topic và ghi thêm (append) thành file **Parquet** nén **Snappy**. Mỗi truy vấn có checkpoint riêng, nên mỗi bản ghi được ghi đúng một lần kể cả khi truy vấn khởi động lại. Mỗi lần ghi gom ít nhất một giờ mô phỏng và không dưới 30 giây thật, một task ghi cả micro-batch nên mỗi ngày có trong micro-batch thành đúng một file; chạy theo thời gian thật thì mỗi topic có 24 file một ngày.
+- **Ghi từ Kafka xuống bronze**: ba truy vấn Spark Structured Streaming riêng, mỗi truy vấn đọc một topic và ghi thêm (append) thành file **Parquet** nén **Snappy**. Mỗi truy vấn có checkpoint riêng trong `_checkpoints/` của bucket, nên mỗi bản ghi được ghi đúng một lần kể cả khi truy vấn khởi động lại. Mỗi lần ghi gom ít nhất một giờ mô phỏng và không dưới 30 giây thật, một task ghi cả micro-batch nên mỗi ngày có trong micro-batch thành đúng một file: ở $\alpha = 382$, mỗi topic có 8–9 file một ngày; chạy theo thời gian thật thì 24 file một ngày.
 
 - **Lưu trữ bất biến**: file ở bronze chỉ ghi thêm, không sửa. Nhãn không được ghi đè vào bản ghi giao dịch mà nằm ở thư mục riêng, và được ghép theo `tx_id` khi cần (mục 3.2).
 
@@ -387,7 +387,7 @@ Toàn bộ lượt chạy kéo dài ≈ 11 giờ 30 phút thật, nên mọi th�
 
 - **Bản ghi nhịp (heartbeat)**: mỗi giây thật, sau khi Kafka xác nhận đã nhận hết các sự kiện gửi trước đó, nguồn phát gửi vào từng partition của topic một bản ghi chỉ chứa thời gian mô phỏng hiện tại $T$. Bản ghi này báo rằng mọi sự kiện có thời gian $\le T$ đã nằm trên Kafka, kể cả khi partition đang không có sự kiện nào (như luồng nhãn trong 7 ngày đầu). Bản ghi nhịp không được ghi vào Data Lake; Speed Layer bỏ qua chúng.
 
-- **Thời điểm đóng ngày**: mỗi truy vấn ghi MinIO (S3) lưu vào collection `meta` (mongodb) thời gian $T$ của bản ghi nhịp mới nhất mà nó đã xử lý xong ở từng partition, tức mọi sự kiện đứng trước bản ghi nhịp đó đã nằm trong bronze; mốc của một topic là mốc nhỏ nhất qua các partition. Ngày $D$ đóng khi mốc của cả ba topic vượt quá cuối ngày $D$ cộng $L_{\text{event}}$ (191 phút mô phỏng, tức 30 giây thật chờ sự kiện đến trễ). Sự kiện đến sau mốc này vẫn nằm trong bronze, nhưng không vào bảng silver, kết quả tổng hợp và bảng đặc trưng của ngày $D$.
+- **Thời điểm đóng ngày**: sau mỗi micro-batch đã ghi xong, mỗi truy vấn ghi bronze lưu vào collection `meta` thời gian $T$ của bản ghi nhịp mới nhất mà nó đã xử lý xong ở từng partition, tức mọi sự kiện đứng trước bản ghi nhịp đó đã nằm trong bronze; mốc của một topic là mốc nhỏ nhất qua các partition. Ngày $D$ đóng khi mốc của cả ba topic vượt quá cuối ngày $D$ cộng $L_{\text{event}}$ (191 phút mô phỏng, tức 30 giây thật chờ sự kiện đến trễ). Sự kiện đến sau mốc này vẫn nằm trong bronze, nhưng không vào bảng silver, kết quả tổng hợp và bảng đặc trưng của ngày $D$.
 
 ### 3.2. Batch Layer (Spark và Spark MLlib)
 
@@ -403,21 +403,21 @@ Toàn bộ lượt chạy kéo dài ≈ 11 giờ 30 phút thật, nên mọi th�
   6. **Thống kê ngày $D$**: đếm số giao dịch và cộng số tiền theo nguồn; với nguồn B thêm theo ngành hàng (`merchant_category`), kênh thanh toán (`card_present_cnp`) và kết quả xác thực (`three_ds_auth_result`). Ghi vào collection `daily_stats`. Nhãn của ngày $D - 7$ lúc này đã đủ, nên bổ sung số giao dịch gian lận của ngày $D - 7$ theo cùng các chiều.
   7. Cập nhật `T_batch` (ngày mới nhất batch đã xử lý xong) và dọn dữ liệu cũ theo đúng thứ tự ở mục 3.4.
 
-- **Tác vụ 2, chạy mỗi 7 ngày mô phỏng kể từ ngày 28**, chạy song song và không chặn Tác vụ 1. Không đặt hạn: lần nào chạy lâu thì cứ chạy tiếp, xong thì xuất bản mô hình, lần kế tiếp bắt đầu ngay sau đó. Các bước sau làm cho từng nguồn:
+- **Tác vụ 2, chạy mỗi 7 ngày mô phỏng kể từ ngày 27**, chạy song song và không chặn Tác vụ 1. Không đặt hạn: lần nào chạy lâu thì cứ chạy tiếp, xong thì xuất bản mô hình, lần kế tiếp bắt đầu ngay sau đó. Các bước sau làm cho từng nguồn:
 
   1. **Đọc đặc trưng và ghép nhãn**: đọc `gold/features/<nguồn>` của các ngày cần dùng, Left Join với `bronze/fraud_labels` theo `tx_id` (ở bản ghi nhãn, `tx_id` được dựng từ `SOURCE` và `TRANSACTION_ID` theo quy tắc tiền tố ở mục 3.1), chỉ lấy giao dịch đã qua độ trễ 7 ngày (đã có đủ nhãn). Giao dịch không có nhãn phản hồi được gán `TX_FRAUD = 0`.
   2. **Chia tập theo thời gian** [4]: tập kiểm tra là 7 ngày gần nhất có đủ nhãn; bỏ trống 7 ngày trước đó (bằng độ trễ nhãn); tập huấn luyện là tối đa $W = 60$ ngày ngay trước khoảng trống ([4] dùng $W = 7$). Muốn huấn luyện trên toàn bộ lịch sử chỉ cần tăng $W$. Không chia ngẫu nhiên, để mô hình không học trên dữ liệu "tương lai". Lượt thử ngắn đặt biến môi trường `TRAIN_FIRST_DAY=8`, `TEST_DAYS=1`, `TRAIN_GAP_DAYS=0`: khi ngày 8 đóng, mô hình học trên ngày 0 và kiểm tra trên ngày 1.
-  3. **Huấn luyện**: `VectorAssembler` → `RandomForestClassifier`. Mô hình của nguồn B có thêm `StringIndexer` ở đầu để đổi các thuộc tính dạng chữ thành số.
+  3. **Huấn luyện**: `VectorAssembler` → `RandomForestClassifier` (50 cây, độ sâu tối đa 10). Mô hình của nguồn B có thêm `StringIndexer` ở đầu để đổi các thuộc tính dạng chữ thành số; giá trị chưa gặp lúc huấn luyện được xếp vào một chỉ số riêng.
   4. **Đánh giá** trên tập kiểm tra bằng các chỉ số ở mục 4.1.
-  5. **Xuất bản**: ghi `PipelineModel` lên `gold/models/<nguồn>/<phiên bản>/`, rồi ghi phiên bản mới cùng kết quả đánh giá của nó vào collection `meta`, và đặt nó làm phiên bản hiện hành của nguồn đó. Speed Layer thấy phiên bản mới thì nạp lại; trong lúc huấn luyện, Speed Layer tiếp tục dùng mô hình cũ.
+  5. **Xuất bản**: ghi `PipelineModel` lên `gold/models/<nguồn>/<phiên bản>/` (phiên bản đặt theo ngày huấn luyện, vd `day027`), rồi ghi phiên bản mới cùng kết quả đánh giá và thời gian chạy của nó vào collection `meta`, và đặt nó làm phiên bản hiện hành của nguồn đó. Speed Layer thấy phiên bản mới thì nạp lại; trong lúc huấn luyện, Speed Layer tiếp tục dùng mô hình cũ.
 
 ### 3.3. Speed Layer (Spark Structured Streaming)
 
-- **Công nghệ**: Apache Spark Structured Streaming, một truy vấn đọc cả hai topic `tx_a` và `tx_b`, chế độ micro-batch với `trigger(processingTime='1 second')`.
+- **Công nghệ**: Apache Spark Structured Streaming, một truy vấn đọc cả hai topic `tx_a` và `tx_b`, chế độ micro-batch với `trigger(processingTime='1 second')`. Truy vấn này chạy chung một driver với ba truy vấn ghi bronze (mục 3.1).
 
 - **Xử lý mỗi micro-batch** (trong `foreachBatch`):
 
-  1. Bỏ qua các bản ghi nhịp (mục 3.1). Đưa bản tin của hai nguồn về khung chung bằng module chuẩn hóa (mục 3.1); bản ghi không hợp lệ không được chấm điểm. Đọc `T_batch` từ `meta` **một lần** và dùng đúng giá trị đó cho mọi tra cứu trong micro-batch. Tính `TX_DURING_WEEKEND`, `TX_DURING_NIGHT` từ `event_time`.
+  1. Bỏ qua các bản ghi nhịp (mục 3.1). Đưa bản tin của hai nguồn về khung chung bằng module chuẩn hóa (mục 3.1); bản ghi không hợp lệ không được chấm điểm. Mỗi nguồn đọc `T_batch` từ `meta` **một lần** và dùng đúng giá trị đó cho mọi tra cứu của nguồn đó trong micro-batch. Tính `TX_DURING_WEEKEND`, `TX_DURING_NIGHT` từ `event_time`.
   2. **Đặc trưng khách hàng** (cả hai nguồn): đọc các tổng hợp theo giờ của những khách có mặt trong micro-batch từ Serving Layer (theo quy tắc hợp nhất ở mục 3.4), cộng thêm các giao dịch của cùng khách trong chính micro-batch này có thời điểm không muộn hơn giao dịch đang xét, rồi tính 7 biến theo mục 2.4.
   3. **Đặc trưng terminal** (nguồn A): tra `terminal_features` theo (`terminal_id`, ngày của giao dịch); không có bản ghi thì cả 6 biến bằng 0.
   4. **Chấm điểm** mỗi giao dịch bằng `PipelineModel` hiện hành của nguồn tương ứng. Điểm rủi ro (`risk_score`) là xác suất của lớp gian lận, lấy từ cột `probability` mà Spark MLlib trả về. Khi nguồn đó chưa có mô hình nào (giai đoạn khởi động, mục 3), `risk_score` để trống.
@@ -434,7 +434,7 @@ Toàn bộ lượt chạy kéo dài ≈ 11 giờ 30 phút thật, nên mọi th�
 
 ### 3.4. Serving Layer (MongoDB)
 
-- **Lựa chọn công nghệ**: MongoDB lưu document JSON linh hoạt, hỗ trợ index phụ, hỗ trợ `upsert` và cập nhật nguyên tử trên từng document (cần cho bước 6 ở mục 3.3), và chạy gọn trong Docker.
+- **Lựa chọn công nghệ**: MongoDB lưu document JSON linh hoạt, hỗ trợ index phụ, hỗ trợ `upsert` và cập nhật nguyên tử trên từng document (cần cho bước 6 ở mục 3.3), và chạy thành replica set 3 thành viên trên Kubernetes (mục 5.2).
 
 - **Các collection**:
 
@@ -444,13 +444,15 @@ Toàn bộ lượt chạy kéo dài ≈ 11 giờ 30 phút thật, nên mọi th�
 | `customer_hourly_speed` | Speed                     | (`customer_id`, giờ)                                                                     | `nb_tx`, `sum_amount`, `last_batch_id` của các ngày batch chưa xử lý                                                                                                                | Khi batch xử lý xong ngày $D$, xóa mọi ngày $\le D - 1$                     |
 | `terminal_features`     | Batch                     | (`terminal_id`, ngày)                                                                    | 6 biến terminal (nguồn A)                                                                                                                                                           | Xóa các ngày đã qua                                                         |
 | `scored_transactions`   | Speed                     | `tx_id` (thêm index phụ trên `event_time` để batch đọc theo ngày)                        | Các trường silver của nguồn tương ứng (mục 3.1), đặc trưng đã tính, `risk_score`, phiên bản mô hình, thời điểm vào Kafka (`kafka_ts`), thời điểm chấm điểm (`scored_at`)            | TTL Index trên `scored_at`, `expireAfterSeconds = 678` (≈ 3 ngày mô phỏng) |
-| `daily_metrics`         | Batch                     | (ngày, nguồn)                                                                            | Số bản ghi ở bronze, silver, quarantine và số bản ghi lặp bị loại; tỷ lệ lệch đặc trưng giữa Speed và Batch                                                                         | Giữ toàn bộ                                                                 |
+| `daily_metrics`         | Batch                     | (ngày, nguồn)                                                                            | Số bản ghi ở bronze, silver, quarantine và số bản ghi lặp bị loại; tỷ lệ lệch đặc trưng giữa Speed và Batch cùng số giao dịch được so; thời gian chạy Tác vụ 1                      | Giữ toàn bộ                                                                 |
 | `daily_stats`           | Batch                     | (ngày, nguồn, chiều, giá trị), ví dụ (2018-06-14, B, `merchant_category`, `electronics`) | Số giao dịch, tổng số tiền, số giao dịch gian lận (bổ sung sau 7 ngày)                                                                                                              | Giữ toàn bộ                                                                 |
-| `meta`                  | Batch, truy vấn ghi MinIO | —                                                                                        | `T_batch` (ngày mới nhất batch đã xử lý), phiên bản mô hình hiện hành của từng nguồn, kết quả đánh giá của từng phiên bản, mốc thời gian mô phỏng đã ghi xuống MinIO của từng topic | —                                                                           |
+| `stream_progress`       | Truy vấn streaming        | (tên truy vấn, số micro-batch)                                                           | Tiến trình từng micro-batch: số bản ghi, Input Rate, Processing Rate, consumer lag (mục 4.2)                                                                                         | TTL Index trên thời điểm ghi, 30 ngày thật                                  |
+| `speed_latency`         | Speed                     | (số micro-batch, nguồn)                                                                  | Số giao dịch theo từng ô độ trễ đầu-cuối (mục 4.2)                                                                                                                                  | TTL Index trên thời điểm ghi, 30 ngày thật                                  |
+| `meta`                  | Batch, truy vấn ghi bronze, bộ điều phối | —                                                                         | `T_batch` (ngày mới nhất batch đã xử lý), mốc thời gian mô phỏng đã ghi xuống bronze của từng partition, lần huấn luyện gần nhất đã xong, phiên bản mô hình hiện hành của từng nguồn, kết quả đánh giá của từng phiên bản | —                                              |
 
   Mỗi document là một bản ghi JSON, ví dụ một giao dịch đã chấm điểm trong `scored_transactions`, hoặc tổng hợp của một khách trong một giờ trong `customer_hourly_batch`.
 
-  **Dọn dẹp**: `scored_transactions` dùng **TTL Index**: MongoDB tự xóa document khi `scored_at` đã qua 678 giây thật (≈ 3 ngày mô phỏng), đủ lâu để Dashboard và bước kiểm tra nhất quán của Tác vụ 1 (mục 3.2) còn đọc được. Các collection còn lại do Batch Layer xóa theo ngày mô phỏng như trong bảng.
+  **Dọn dẹp**: `scored_transactions` dùng **TTL Index**: MongoDB tự xóa document khi `scored_at` đã qua 678 giây thật (≈ 3 ngày mô phỏng), đủ lâu để Dashboard và bước kiểm tra nhất quán của Tác vụ 1 (mục 3.2) còn đọc được. Ba collection tổng hợp và đặc trưng do Batch Layer xóa theo ngày mô phỏng như trong bảng.
 
 - **Tổng hợp theo giờ**: mỗi document của `customer_hourly_batch` và `customer_hourly_speed` là số giao dịch và tổng số tiền của một khách trong một giờ mô phỏng, ví dụ:
 
@@ -470,6 +472,7 @@ Toàn bộ lượt chạy kéo dài ≈ 11 giờ 30 phút thật, nên mọi th�
 
   - Danh sách thẻ nghi vấn, riêng cho từng nguồn: với mỗi ngày mô phỏng trong 3 ngày gần nhất (thời gian `scored_transactions` còn giữ), gom `scored_transactions` theo `customer_id`, điểm của thẻ là `risk_score` cao nhất trong ngày, rồi hiển thị $k$ thẻ có điểm cao nhất cho điều tra viên.
   - Biểu đồ từ `daily_stats`: lượng giao dịch, giá trị giao dịch và tỷ lệ gian lận theo ngày, theo nguồn, và (với nguồn B) theo ngành hàng, kênh thanh toán, kết quả xác thực.
+  - Vận hành: phân vị độ trễ đầu-cuối từ `speed_latency`, thông lượng và consumer lag từ `stream_progress`, bảng `daily_metrics`, và kết quả đánh giá các phiên bản mô hình trong `meta`.
 
 ## 4. Phương pháp và Chỉ số Đánh giá Hệ thống
 
@@ -522,6 +525,7 @@ Các chỉ số dưới đây được tính trên tập kiểm tra mỗi lần 
 #### c. Thời gian chạy của Batch Layer
 
 - **Định nghĩa**: thời gian thật của mỗi lần chạy Tác vụ 1 và Tác vụ 2 (mục 3.2).
+- **Cách đo**: Tác vụ 1 ghi thời gian chạy vào `daily_metrics`, Tác vụ 2 ghi vào kết quả đánh giá của phiên bản mô hình trong `meta`, cùng số dòng của tập huấn luyện.
 - **Tiêu chí đạt**: Tác vụ 1 xong trong dưới ≈ 3,3 phút thật (trước khi ngày $D + 2$ bắt đầu, mục 3.2); Tác vụ 2 không đặt hạn, chỉ ghi lại thời gian chạy theo kích thước tập huấn luyện.
 
 #### d. Độ nhất quán đặc trưng giữa Speed và Batch
@@ -536,10 +540,41 @@ Các chỉ số dưới đây được tính trên tập kiểm tra mỗi lần 
 
 ## 5. Chi tiết triển khai
 
+Hệ thống chạy thật trên AWS: hạ tầng dựng bằng Terraform (`aws/`), các thành phần chạy trên một cụm Kubernetes (`kubernetes/`). Mọi thành phần chỉ đọc địa chỉ và thông tin xác thực từ biến môi trường, nên cùng một mã chạy được trên môi trường thử ở máy cá nhân: Docker Compose (`docker-compose.dev.yml`) gồm Kafka một node, Spark master và worker, MongoDB, và MinIO thay S3.
+
 ### 5.1 AWS
 
+Terraform dựng các tài nguyên sau ở vùng `ap-southeast-1` (Singapore):
+
+| Tài nguyên                            | Cấu hình                                                                                                                                                                                                                                   |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 4 máy EC2                             | `m7i.xlarge` (4 vCPU, 16 GiB), Ubuntu 24.04, ổ gốc gp3 100 GiB, cùng subnet mặc định của vùng sẵn sàng `ap-southeast-1a` trong VPC mặc định. Biến `spot_nodes` cho thuê một số máy đầu theo giá spot                                      |
+| Cụm k3s                               | k3s v1.34.1 cài lúc máy khởi động: 1 máy control plane (`k3s server`, API ở cổng 6443), 3 máy worker gia nhập cụm qua IP riêng của control plane bằng một token ngẫu nhiên do Terraform sinh. Control plane cũng chạy Pod, nên cụm có 16 vCPU và 64 GiB |
+| Security group `k3s-cluster`          | Cho mọi lưu lượng giữa các máy cùng security group và mọi lưu lượng đi ra; không mở cổng nào từ internet                                                                                                                                   |
+| IAM role, gắn vào máy qua instance profile | Cho phép mọi thao tác trên tài khoản. SSM Agent trên máy dùng nó để đăng ký với AWS Systems Manager; Pod dùng nó để đọc ghi S3 (lấy thông tin xác thực tạm thời từ dịch vụ metadata của máy)                                     |
+| Bucket S3 `fraud-lake-<số tài khoản>` | Data Lake (mục 3.1)                                                                                                                                                                                                                        |
+
+Người vận hành vào shell của máy bằng Session Manager của Systems Manager, và chuyển tiếp cổng 6443 của control plane về máy cá nhân cũng qua Session Manager để dùng `kubectl`. Cấu hình của hệ thống không chứa khóa AWS nào.
 
 ### 5.2 Kubernetes
+
+**Triển khai bằng GitOps.** Argo CD chạy trong cụm, liên tục so cụm với thư mục `kubernetes/` trên nhánh chính của repo git và áp phần khác biệt; thay đổi làm tay trên cụm bị đưa về như trong git. Application gốc của Argo CD trỏ tới 6 Application con: ba operator (Strimzi cho Kafka, operator MongoDB, Kubeflow Spark Operator), cụm Kafka, replica set MongoDB và ứng dụng. Mỗi operator thêm vào Kubernetes một loại tài nguyên mới (vd `Kafka`, `SparkApplication`) rồi dựng Pod, đĩa, Service theo các tài nguyên loại đó. Mọi thứ trừ Argo CD nằm trong namespace `fraud`.
+
+**Ra phiên bản.** GitHub Actions kiểm tra mọi lần push: ruff, pyright, pytest, kiểm tra manifest, build image. Khi đẩy tag `vX.Y.Z`, CI build image chung từ `docker/spark/Dockerfile`, đẩy lên Docker Hub và ghi tag mới vào `kubernetes/apps/kustomization.yaml`; Argo CD áp commit đó, mọi thành phần của ứng dụng chuyển sang image mới.
+
+**Các thành phần**:
+
+| Thành phần                    | Tài nguyên Kubernetes                                  | Cấu hình                                                                                                                                                                                                                                      |
+| ----------------------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Kafka                         | `Kafka`, `KafkaNodePool`, 3 `KafkaTopic` (Strimzi)     | Kafka 4.3.2, 3 node, mỗi node vừa là broker vừa là controller (quản lý metadata của cụm theo giao thức KRaft), listener trong cụm `fraud-kafka-kafka-bootstrap:9092`; mỗi partition có 3 bản sao, ghi thành công khi ít nhất 2 bản sao đã nhận (`min.insync.replicas = 2`); mỗi node 50 GiB đĩa |
+| MongoDB                       | `MongoDBCommunity`                                     | MongoDB 7.0.14, replica set 3 thành viên, xác thực bằng mật khẩu (SCRAM), user `fraud` đọc ghi database `fraud`; operator sinh Secret chứa chuỗi kết nối                                                                                                     |
+| Luồng streaming (mục 3.1, 3.3) | SparkApplication `stream`                             | Chạy liên tục `jobs/stream.py`; Spark Operator dựng lại driver khi driver dừng. Driver 1 core, 2 executor × 2 core                                                                                                                           |
+| Bộ điều phối (mục 3)          | Deployment `orchestrator`, 1 Pod                       | Tạo một SparkApplication cho mỗi lần chạy Tác vụ 1 hoặc Tác vụ 2 (driver 1 core, 2 executor × 1 core) và theo dõi tới khi xong; Spark Operator xóa SparkApplication 1 giờ sau khi kết thúc. Khi khởi động, xóa các SparkApplication còn sót từ lần chạy trước |
+| Dashboard (mục 3.4)           | Deployment + Service `dashboard`                       | Streamlit, cổng 8501, mở từ máy cá nhân bằng `kubectl port-forward`                                                                                                                                                                         |
+
+**Tài nguyên và bố trí.** Mỗi Pod Kafka, MongoDB được dành 0,5 vCPU và 2 GiB; mỗi Pod Spark 2 GiB bộ nhớ JVM cộng 40% cho phần ngoài JVM. Lúc Tác vụ 1 và Tác vụ 2 chạy cùng lúc, tổng tài nguyên các Pod yêu cầu là ≈ 13,2 vCPU và ≈ 38 GiB, trên 16 vCPU và 64 GiB của cụm. Ba Pod Kafka được ưu tiên đặt trên ba máy khác nhau, ba Pod MongoDB cũng vậy, nên một máy hỏng chỉ mất một bản sao. Đĩa của Kafka và MongoDB do bộ cấp đĩa `local-path` có sẵn trong k3s tạo trên ổ gốc của máy chạy Pod.
+
+**Cấu hình.** Mọi thành phần của ứng dụng dùng chung một image (Spark 4.2.1, connector Kafka, S3A, code trong `src/`) và nhận cấu hình chung từ một ConfigMap: địa chỉ Kafka, tên database, bucket, vùng AWS, `REPLAY_ALPHA`, và image cho các SparkApplication do bộ điều phối tạo. `MONGO_URI` lấy từ Secret do operator MongoDB sinh. Mật khẩu của user `fraud` nằm trong một Secret tạo tay khi dựng cụm, không nằm trong git.
 
 
 
