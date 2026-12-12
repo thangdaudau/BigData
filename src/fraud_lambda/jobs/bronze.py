@@ -1,4 +1,4 @@
-"""Đọc bản tin từ Kafka, ghi bronze, theo dõi mốc heartbeat đã ghi xong."""
+"""Đọc bản tin từ Kafka, ghi bronze, ghi mốc thời điểm giao dịch đã ghi xong (mục 3.1)."""
 
 from __future__ import annotations
 
@@ -25,15 +25,13 @@ from fraud_lambda.config import (
     BRONZE_MAX_OFFSETS,
     BRONZE_TRIGGER_SECONDS,
     CHECKPOINTS,
-    HEARTBEAT,
     KAFKA_BOOTSTRAP_SERVERS,
-    KAFKA_PARTITIONS,
     TOPIC_LABELS,
     TOPICS,
 )
 from fraud_lambda.schema import EVENT_TIME_FIELD, MESSAGE, TIME_FORMAT
 
-MARK_PREFIX = "heartbeat_"
+MARK_PREFIX = "watermark_"
 # Dạng thời gian trong tiến trình micro-batch của Spark (UTC), vd 2026-12-12T03:04:05.678Z
 PROGRESS_TIME_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ"
 
@@ -67,28 +65,23 @@ def bronze_path(topic: str) -> str:
 
 
 def to_bronze(msgs: DataFrame, topic: str) -> DataFrame:
-    """Bỏ bản ghi nhịp, thêm phân vùng `day` theo thời điểm của bản tin."""
+    """Thêm phân vùng `day` theo thời điểm của bản tin."""
     time_field = "FEEDBACK_DATETIME" if topic == TOPIC_LABELS else EVENT_TIME_FIELD[topic]
-    return (
-        msgs.where(F.col(HEARTBEAT).isNull())
-        .drop(HEARTBEAT, "partition")
-        .withColumn("day", F.to_date(_time(time_field)))
-    )
+    return msgs.drop("partition").withColumn("day", F.to_date(_time(time_field)))
+
+
+def batch_min(topic: str) -> Column:
+    """Thời điểm giao dịch nhỏ nhất của lô (bản ghi sai định dạng thời gian bị bỏ qua)."""
+    return F.min(_time(EVENT_TIME_FIELD[topic])).alias("min")
 
 
 def start_bronze_query(spark: SparkSession, topic: str) -> StreamingQuery:
     msgs = parse(kafka_stream(spark, topic, BRONZE_MAX_OFFSETS), topic)
-    beat = _time(HEARTBEAT)
-    observed = msgs.observe(
-        f"{MARK_PREFIX}{topic}",
-        *[
-            F.max(F.when(F.col("partition") == p, beat)).alias(str(p))
-            for p in range(KAFKA_PARTITIONS)
-        ],
-    )
+    if topic != TOPIC_LABELS:
+        msgs = msgs.observe(f"{MARK_PREFIX}{topic}", batch_min(topic))
     # Một task ghi cả micro-batch: mỗi ngày có trong micro-batch thành đúng một file
     return (
-        to_bronze(observed, topic)
+        to_bronze(msgs, topic)
         .coalesce(1)
         .writeStream.format("parquet")
         .option("path", bronze_path(topic))
@@ -111,7 +104,7 @@ def offsets_behind(sources: list[dict[str, Any]]) -> int | None:
 
 
 class MarkListener(StreamingQueryListener):
-    """Sau mỗi lô đã commit của truy vấn bronze, ghi mốc heartbeat từng partition vào `meta`;
+    """Sau mỗi lô đã commit của truy vấn bronze giao dịch, ghi mốc của topic vào `meta`;
     ghi tiến trình của mọi truy vấn (thông lượng, số bản ghi tồn) vào `stream_progress`."""
 
     def onQueryStarted(self, event: QueryStartedEvent) -> None:
@@ -131,9 +124,8 @@ class MarkListener(StreamingQueryListener):
         }
         serving.record_progress(doc)
         for name, row in p.observedMetrics.items():
-            if name.startswith(MARK_PREFIX):
-                marks = {int(k): v for k, v in row.asDict().items() if v is not None}
-                serving.update_marks(name.removeprefix(MARK_PREFIX), marks)
+            if name.startswith(MARK_PREFIX) and (t := row["min"]) is not None:
+                serving.update_mark(name.removeprefix(MARK_PREFIX), t)
 
     def onQueryIdle(self, event: QueryIdleEvent) -> None:
         pass
@@ -153,6 +145,5 @@ def read_bronze(spark: SparkSession, topic: str) -> DataFrame:
     try:
         return spark.read.parquet(bronze_path(topic))
     except AnalysisException:
-        fields = [f for f in MESSAGE[topic].fields if f.name != HEARTBEAT]
-        schema = StructType(fields).add("kafka_ts", "timestamp").add("day", "date")
+        schema = StructType(MESSAGE[topic].fields).add("kafka_ts", "timestamp").add("day", "date")
         return spark.createDataFrame([], schema)

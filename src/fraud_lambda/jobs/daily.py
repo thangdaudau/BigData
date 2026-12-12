@@ -211,6 +211,16 @@ def write_stats(spark: SparkSession, source: str, day: int, lab: DataFrame) -> N
         )
 
 
+def count_late(spark: SparkSession, source: str, day: int) -> None:
+    """Số bản ghi của ngày `day` vào bronze sau khi Tác vụ 1 của ngày đó đã đếm (`n_late`)."""
+    metrics = serving.db()[serving.DAILY_METRICS]
+    doc = metrics.find_one({"_id": f"{sim_day(day)}|{source}"})
+    if doc is None:
+        return
+    bronze = read_bronze(spark, TX_TOPIC[source]).where(F.col("day") == F.lit(sim_day(day)))
+    metrics.update_one({"_id": doc["_id"]}, {"$set": {"n_late": bronze.count() - doc["n_bronze"]}})
+
+
 def cleanup(day: int) -> None:
     """Bước 7: cập nhật T_batch rồi dọn dữ liệu cũ theo thứ tự ở mục 3.4."""
     d = serving.db()
@@ -257,6 +267,8 @@ def run_day(spark: SparkSession, day: int) -> None:
                 }
             ],
         )
+        if day > 0:
+            count_late(spark, s, day - 1)
     lab.unpersist()
     cleanup(day)
     print(f"Ngày {sim_day(day)} xong sau {time.time() - started:.1f} s: {counts}")

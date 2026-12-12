@@ -16,13 +16,12 @@ from typing import Protocol
 
 from fraud_lambda import serving
 from fraud_lambda.config import (
-    KAFKA_PARTITIONS,
     LATE_EVENT,
     SIM_DAYS,
     SPARK_MASTER_URL,
-    TOPICS,
     TRAIN_EVERY_DAYS,
     TRAIN_FIRST_DAY,
+    TX_TOPIC,
     day_end,
 )
 from fraud_lambda.orchestrator import sparkapp
@@ -37,19 +36,11 @@ SUBMIT_CONF = {
 POLL_SECONDS = 2.0
 
 
-def topic_mark(parts: dict[int, datetime], n_partitions: int) -> datetime | None:
-    """Mốc của topic: nhỏ nhất qua các partition; partition nào chưa có nhịp thì chưa có mốc."""
-    if any(p not in parts for p in range(n_partitions)):
-        return None
-    return min(parts[p] for p in range(n_partitions))
-
-
-def closed_through(marks: dict[str, dict[int, datetime]], n_partitions: int) -> int:
-    """Ngày mới nhất đã đóng: mốc của cả ba topic vượt quá cuối ngày cộng ngưỡng trễ L."""
-    topic_marks = [topic_mark(marks.get(t, {}), n_partitions) for t in TOPICS]
-    if any(m is None for m in topic_marks):
+def closed_through(marks: dict[str, datetime]) -> int:
+    """Ngày mới nhất đã đóng: mốc của cả hai topic giao dịch vượt cuối ngày cộng ngưỡng trễ L."""
+    if any(t not in marks for t in TX_TOPIC.values()):
         return -1
-    low = min(m for m in topic_marks if m is not None)
+    low = min(marks[t] for t in TX_TOPIC.values())
     day = -1
     while day + 1 < SIM_DAYS and low >= day_end(day + 1) + LATE_EVENT:
         day += 1
@@ -141,7 +132,7 @@ def main(until: int) -> None:
             return
 
         day: int = t_batch + 1
-        if day <= min(until, closed_through(serving.read_marks(), KAFKA_PARTITIONS)):
+        if day <= min(until, closed_through(serving.read_watermarks())):
             print(f"Batch ngày {day}")
             started = time.time()
             rc = run(launcher, "daily.py", day)

@@ -2,8 +2,8 @@
 
 Chạy từ thư mục gốc dự án: `python -m fraud_lambda.replay.producer [--days N] [--sample F]`.
 Hệ số nén lấy từ biến môi trường `REPLAY_ALPHA` (mặc định 382), cùng giá trị với các thành phần
-khác. Mỗi giây gửi bản ghi nhịp vào từng partition của mỗi topic và lưu thời gian mô phỏng đã phát
-vào file trạng thái (`--state`); chạy lại thì phát tiếp từ đó.
+khác. Mỗi giây lưu thời gian mô phỏng đã phát vào file trạng thái (`--state`); chạy lại thì phát
+tiếp từ đó.
 """
 
 from __future__ import annotations
@@ -29,18 +29,15 @@ from kafka.errors import TopicAlreadyExistsError
 
 from fraud_lambda.config import (
     ALPHA,
-    HEARTBEAT,
     KAFKA_BOOTSTRAP_SERVERS,
     KAFKA_PARTITIONS,
     LABEL_DELAY_DAYS,
-    LATE_EVENT,
     SIM_DAYS,
     SIM_START,
     TOPIC_A,
     TOPIC_B,
     TOPIC_LABELS,
     TOPICS,
-    day_end,
 )
 from fraud_lambda.sources import day_file
 
@@ -155,17 +152,15 @@ def replay(prepared: Path, days: int, sample: float, state_path: Path) -> None:
         linger_ms=20,
         acks=1,
     )
-    partitions = {t: sorted(producer.partitions_for(t)) for t in TOPICS}
     resume = load_state(state_path)
     t0_sim = resume or SIM_START
     t0_wall = time.time()
-    stop = day_end(days - 1) + LATE_EVENT + timedelta(seconds=2 * ALPHA)
-    print(f"Phát từ {t0_sim} đến {stop}, α = {ALPHA}, partition {partitions}")
+    print(f"Phát từ {t0_sim} đến hết ngày {days - 1}, α = {ALPHA}")
 
     pending = events(prepared, days, sample, resume)
     nxt = next(pending, None)
     sent = 0
-    next_beat = t0_wall + 1
+    next_save = t0_wall + 1
     while True:
         now = time.time()
         cutoff = sim_now(now, t0_sim, t0_wall, ALPHA).replace(microsecond=0)
@@ -173,22 +168,16 @@ def replay(prepared: Path, days: int, sample: float, state_path: Path) -> None:
             producer.send(nxt.topic, key=nxt.key, value=nxt.value)
             sent += 1
             nxt = next(pending, None)
-        if now >= next_beat:
-            # Mọi sự kiện có thời gian ≤ cutoff đã được Kafka xác nhận
+        if now >= next_save or nxt is None:
+            # Chỉ lưu tiến độ khi Kafka đã xác nhận mọi sự kiện có thời gian ≤ cutoff
             producer.flush()
-            beat = {HEARTBEAT: cutoff.strftime(FMT)}
-            for topic, parts in partitions.items():
-                for p in parts:
-                    producer.send(topic, key="heartbeat", value=beat, partition=p)
             save_state(state_path, cutoff)
-            next_beat += 1
+            next_save += 1
             if int(now - t0_wall) % 10 == 0:
                 print(f"{cutoff}: đã gửi {sent} sự kiện")
-            if cutoff >= stop:
+            if nxt is None:
                 break
-        wake = next_beat
-        if nxt is not None:
-            wake = min(wake, wall_time(nxt.time, t0_sim, t0_wall, ALPHA))
+        wake = min(next_save, wall_time(nxt.time, t0_sim, t0_wall, ALPHA))
         time.sleep(max(0.0, wake - time.time()))
     producer.flush()
     producer.close()

@@ -28,9 +28,7 @@ TOPIC_LABELS = "fraud_feedbacks"
 TOPICS = (TOPIC_A, TOPIC_B, TOPIC_LABELS)
 SOURCES = ("A", "B")
 TX_TOPIC = {"A": TOPIC_A, "B": TOPIC_B}
-# Bản ghi nhịp chỉ có trường này (thời gian mô phỏng dạng chuỗi)
-HEARTBEAT = "HEARTBEAT"
-# Số partition của mỗi topic (bộ phát lại tạo topic, bản ghi nhịp gửi vào từng partition)
+# Số partition của mỗi topic khi bộ phát lại tạo topic (chạy local; trong cụm do Strimzi tạo)
 KAFKA_PARTITIONS = int(os.environ.get("KAFKA_PARTITIONS", "3"))
 
 # --- Đồng hồ mô phỏng: 183 ngày, 2018-04-01 → 2018-09-30 ---

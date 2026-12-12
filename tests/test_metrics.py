@@ -1,8 +1,25 @@
+import json
+from datetime import datetime
 from pathlib import Path
 
-from fraud_lambda.jobs.bronze import offsets_behind
+from pyspark.sql import SparkSession
+
+from fraud_lambda.config import TOPIC_A
+from fraud_lambda.jobs.bronze import batch_min, offsets_behind, parse
 from fraud_lambda.orchestrator import sparkapp
 from fraud_lambda.serving import latency_buckets, latency_quantiles
+
+
+def test_batch_min_skips_bad_times(spark: SparkSession) -> None:
+    times = ["2018-04-02 08:00:00", "2018-04-02 07:30:00", "not a time", None]
+    rows = [
+        (TOPIC_A, json.dumps({"TRANSACTION_ID": i, "TX_DATETIME": t}), datetime(2026, 1, 1), 0)
+        for i, t in enumerate(times)
+    ]
+    schema = "topic string, value string, timestamp timestamp, partition int"
+    kafka = spark.createDataFrame(rows, schema)
+    (row,) = parse(kafka, TOPIC_A).agg(batch_min(TOPIC_A)).collect()
+    assert row["min"] == datetime(2018, 4, 2, 7, 30)
 
 
 def test_latency_quantiles() -> None:

@@ -9,7 +9,7 @@ from pyspark.sql.types import (
     StructType,
 )
 
-from fraud_lambda.config import HEARTBEAT, WINDOWS
+from fraud_lambda.config import WINDOWS
 
 TIME_FORMAT = "yyyy-MM-dd HH:mm:ss"
 
@@ -38,7 +38,6 @@ MESSAGE_A = StructType(
         StructField("CUSTOMER_ID", LongType()),
         StructField("TERMINAL_ID", LongType()),
         StructField("TX_AMOUNT", DoubleType()),
-        StructField(HEARTBEAT, StringType()),
     ]
 )
 
@@ -52,7 +51,6 @@ MESSAGE_B = StructType(
         StructField("failed_attempts_before_success", IntegerType()),
         StructField("account_age_days", IntegerType()),
         *[StructField(c, StringType()) for c in B_CATEGORICAL],
-        StructField(HEARTBEAT, StringType()),
     ]
 )
 
@@ -62,7 +60,6 @@ MESSAGE_LABEL = StructType(
         StructField("TRANSACTION_ID", StringType()),
         StructField("TX_FRAUD", IntegerType()),
         StructField("FEEDBACK_DATETIME", StringType()),
-        StructField(HEARTBEAT, StringType()),
     ]
 )
 

@@ -384,9 +384,9 @@ Toàn bộ lượt chạy kéo dài ≈ 11 giờ 30 phút thật, nên mọi th�
 | Nguồn A có terminal, nguồn B không; nguồn B có thêm 14 thuộc tính riêng                                                   | Đặc trưng terminal chỉ tính cho nguồn A; thuộc tính riêng của nguồn B đi thẳng vào mô hình của nguồn B (mục 2.4) |
 | Tỷ lệ gian lận và tập đầu vào khác nhau                                                                                   | Mỗi nguồn một mô hình, đánh giá riêng (mục 4.1)                                                                  |
 
-- **Bản ghi nhịp (heartbeat)**: mỗi giây thật, sau khi Kafka xác nhận đã nhận hết các sự kiện gửi trước đó, nguồn phát gửi vào từng partition của topic một bản ghi chỉ chứa thời gian mô phỏng hiện tại $T$. Bản ghi này báo rằng mọi sự kiện có thời gian $\le T$ đã nằm trên Kafka, kể cả khi partition đang không có sự kiện nào (như luồng nhãn trong 7 ngày đầu). Bản ghi nhịp không được ghi vào Data Lake; Speed Layer bỏ qua chúng.
+- **Mốc của topic giao dịch** [10]: sau mỗi micro-batch đã ghi xong, truy vấn ghi bronze của `tx_a` và của `tx_b` lưu vào collection `meta` thời điểm giao dịch nhỏ nhất trong micro-batch đó. Mốc chỉ tăng: micro-batch chứa giao dịch cũ hơn mốc hiện tại (giao dịch đến muộn, hoặc phần tồn trên Kafka khi truy vấn chạy chậm) không đẩy mốc lên. Truy vấn ngừng chạy thì mốc đứng yên.
 
-- **Thời điểm đóng ngày**: sau mỗi micro-batch đã ghi xong, mỗi truy vấn ghi bronze lưu vào collection `meta` thời gian $T$ của bản ghi nhịp mới nhất mà nó đã xử lý xong ở từng partition, tức mọi sự kiện đứng trước bản ghi nhịp đó đã nằm trong bronze; mốc của một topic là mốc nhỏ nhất qua các partition. Ngày $D$ đóng khi mốc của cả ba topic vượt quá cuối ngày $D$ cộng $L_{\text{event}}$ (191 phút mô phỏng, tức 30 giây thật chờ sự kiện đến trễ). Sự kiện đến sau mốc này vẫn nằm trong bronze, nhưng không vào bảng silver, kết quả tổng hợp và bảng đặc trưng của ngày $D$.
+- **Thời điểm đóng ngày**: ngày $D$ đóng khi mốc của cả `tx_a` và `tx_b` vượt quá cuối ngày $D$ cộng $L_{\text{event}}$ (191 phút mô phỏng, tức 30 giây thật chờ giao dịch đến trễ). Topic `fraud_feedbacks` không tham gia: batch dùng các nhãn đã có trong bronze lúc nó chạy. Giao dịch đến sau khi ngày $D$ đóng vẫn nằm trong bronze, nhưng không vào bảng silver, kết quả tổng hợp và bảng đặc trưng của ngày $D$; Tác vụ 1 của ngày $D + 1$ đếm chúng vào `daily_metrics`. Ngày cuối của một lượt phát lại không đóng, vì sau nó không còn giao dịch nào.
 
 ### 3.2. Batch Layer (Spark và Spark MLlib)
 
@@ -416,7 +416,7 @@ Toàn bộ lượt chạy kéo dài ≈ 11 giờ 30 phút thật, nên mọi th�
 
 - **Xử lý mỗi micro-batch** (trong `foreachBatch`):
 
-  1. Bỏ qua các bản ghi nhịp (mục 3.1). Đưa bản tin của hai nguồn về khung chung bằng module chuẩn hóa (mục 3.1); bản ghi không hợp lệ không được chấm điểm. Mỗi nguồn đọc `T_batch` từ `meta` **một lần** và dùng đúng giá trị đó cho mọi tra cứu của nguồn đó trong micro-batch. Tính `TX_DURING_WEEKEND`, `TX_DURING_NIGHT` từ `event_time`.
+  1. Đưa bản tin của hai nguồn về khung chung bằng module chuẩn hóa (mục 3.1); bản ghi không hợp lệ không được chấm điểm. Mỗi nguồn đọc `T_batch` từ `meta` **một lần** và dùng đúng giá trị đó cho mọi tra cứu của nguồn đó trong micro-batch. Tính `TX_DURING_WEEKEND`, `TX_DURING_NIGHT` từ `event_time`.
   2. **Đặc trưng khách hàng** (cả hai nguồn): đọc các tổng hợp theo giờ của những khách có mặt trong micro-batch từ Serving Layer (theo quy tắc hợp nhất ở mục 3.4), cộng thêm các giao dịch của cùng khách trong chính micro-batch này có thời điểm không muộn hơn giao dịch đang xét, rồi tính 7 biến theo mục 2.4.
   3. **Đặc trưng terminal** (nguồn A): tra `terminal_features` theo (`terminal_id`, ngày của giao dịch); không có bản ghi thì cả 6 biến bằng 0.
   4. **Chấm điểm** mỗi giao dịch bằng `PipelineModel` hiện hành của nguồn tương ứng. Điểm rủi ro (`risk_score`) là xác suất của lớp gian lận, lấy từ cột `probability` mà Spark MLlib trả về. Khi nguồn đó chưa có mô hình nào (giai đoạn khởi động, mục 3), `risk_score` để trống.
@@ -443,11 +443,11 @@ Toàn bộ lượt chạy kéo dài ≈ 11 giờ 30 phút thật, nên mọi th�
 | `customer_hourly_speed` | Speed                     | (`customer_id`, giờ)                                                                     | `nb_tx`, `sum_amount`, `last_batch_id` của các ngày batch chưa xử lý                                                                                                                | Khi batch xử lý xong ngày $D$, xóa mọi ngày $\le D - 1$                     |
 | `terminal_features`     | Batch                     | (`terminal_id`, ngày)                                                                    | 6 biến terminal (nguồn A)                                                                                                                                                           | Xóa các ngày đã qua                                                         |
 | `scored_transactions`   | Speed                     | `tx_id` (thêm index phụ trên `event_time` để batch đọc theo ngày)                        | Các trường silver của nguồn tương ứng (mục 3.1), đặc trưng đã tính, `risk_score`, phiên bản mô hình, thời điểm vào Kafka (`kafka_ts`), thời điểm chấm điểm (`scored_at`)            | TTL Index trên `scored_at`, `expireAfterSeconds = 678` (≈ 3 ngày mô phỏng) |
-| `daily_metrics`         | Batch                     | (ngày, nguồn)                                                                            | Số bản ghi ở bronze, silver, quarantine và số bản ghi lặp bị loại; tỷ lệ lệch đặc trưng giữa Speed và Batch cùng số giao dịch được so; thời gian chạy Tác vụ 1                      | Giữ toàn bộ                                                                 |
+| `daily_metrics`         | Batch                     | (ngày, nguồn)                                                                            | Số bản ghi ở bronze, silver, quarantine, số bản ghi lặp bị loại và số giao dịch đến sau khi ngày đã đóng; tỷ lệ lệch đặc trưng giữa Speed và Batch cùng số giao dịch được so; thời gian chạy Tác vụ 1                      | Giữ toàn bộ                                                                 |
 | `daily_stats`           | Batch                     | (ngày, nguồn, chiều, giá trị), ví dụ (2018-05-20, B, `merchant_category`, `electronics`) | Số giao dịch, tổng số tiền, số giao dịch gian lận (bổ sung sau 7 ngày)                                                                                                              | Giữ toàn bộ                                                                 |
 | `stream_progress`       | Truy vấn streaming        | (tên truy vấn, số micro-batch)                                                           | Tiến trình từng micro-batch: số bản ghi, Input Rate, Processing Rate, consumer lag (mục 4.2)                                                                                         | TTL Index trên thời điểm ghi, 30 ngày thật                                  |
 | `speed_latency`         | Speed                     | (số micro-batch, nguồn)                                                                  | Số giao dịch theo từng ô độ trễ đầu-cuối (mục 4.2)                                                                                                                                  | TTL Index trên thời điểm ghi, 30 ngày thật                                  |
-| `meta`                  | Batch, truy vấn ghi bronze, bộ điều phối | —                                                                         | `T_batch` (ngày mới nhất batch đã xử lý), mốc thời gian mô phỏng đã ghi xuống bronze của từng partition, lần huấn luyện gần nhất đã xong, phiên bản mô hình hiện hành của từng nguồn, kết quả đánh giá của từng phiên bản | —                                              |
+| `meta`                  | Batch, truy vấn ghi bronze, bộ điều phối | —                                                                         | `T_batch` (ngày mới nhất batch đã xử lý), mốc của `tx_a` và `tx_b` (mục 3.1), lần huấn luyện gần nhất đã xong, phiên bản mô hình hiện hành của từng nguồn, kết quả đánh giá của từng phiên bản | —                                              |
 
   Mỗi document là một bản ghi JSON, ví dụ một giao dịch đã chấm điểm trong `scored_transactions`, hoặc tổng hợp của một khách trong một giờ trong `customer_hourly_batch`.
 
@@ -535,8 +535,8 @@ Các chỉ số dưới đây được tính trên tập kiểm tra mỗi lần 
 
 #### e. Chất lượng tích hợp dữ liệu
 
-- **Định nghĩa**: với mỗi ngày và mỗi nguồn, đếm số bản ghi ở bronze, số bản ghi vào silver, số bản ghi vào quarantine và số bản ghi lặp bị loại.
-- **Tiêu chí đạt**: bronze = silver + quarantine + lặp, tức không bản ghi nào biến mất khi chuẩn hóa.
+- **Định nghĩa**: với mỗi ngày và mỗi nguồn, đếm số bản ghi ở bronze, số bản ghi vào silver, số bản ghi vào quarantine, số bản ghi lặp bị loại, và số giao dịch vào bronze sau khi ngày đã đóng (đếm khi Tác vụ 1 của ngày sau chạy).
+- **Tiêu chí đạt**: bronze = silver + quarantine + lặp, tức không bản ghi nào biến mất khi chuẩn hóa; số giao dịch đến sau khi ngày đã đóng bằng 0 khi phát lại theo đúng thứ tự thời gian.
 
 ## 5. Chi tiết triển khai
 
@@ -597,3 +597,5 @@ Người vận hành vào shell của máy bằng Session Manager của Systems 
 [8] [Javelin Strategy & Research — Convergence and Control: The Future of Credit Issuing Platforms (02/2026)](https://www.fisglobal.com/-/media/fisglobal/files/PDF/white-paper/Tech-Convergence-and-Control-The-Future-of-Credit-Issuing-Platforms-FIS.pdf)
 
 [9] [Databricks — What is the medallion lakehouse architecture?](https://docs.databricks.com/aws/en/lakehouse/medallion)
+
+[10] [Pinterest Engineering — Partition Finalization in Pinterest's Next-Generation DB Ingestion Framework (09/2026)](https://medium.com/pinterest-engineering/partition-finalization-in-pinterests-next-generation-db-ingestion-framework-4c7da6e4cc8f)

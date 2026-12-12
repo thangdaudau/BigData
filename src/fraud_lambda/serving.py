@@ -180,23 +180,14 @@ def set_t_batch(day: int) -> None:
     db()[META].update_one({"_id": "batch"}, {"$max": {"t_batch": day}}, upsert=True)
 
 
-def update_marks(topic: str, marks: dict[int, datetime]) -> None:
-    """Ghi mốc heartbeat đã xử lý xong của từng partition (chỉ tăng)."""
-    if marks:
-        db()[META].update_one(
-            {"_id": "marks"},
-            {"$max": {f"{topic}.{p}": t for p, t in marks.items()}},
-            upsert=True,
-        )
+def update_mark(topic: str, t: datetime) -> None:
+    """Ghi mốc của topic: thời điểm giao dịch nhỏ nhất của lô bronze vừa ghi xong (chỉ tăng)."""
+    db()[META].update_one({"_id": "watermark"}, {"$max": {topic: t}}, upsert=True)
 
 
-def read_marks() -> dict[str, dict[int, datetime]]:
-    doc = db()[META].find_one({"_id": "marks"}) or {}
-    return {
-        topic: {int(p): t for p, t in parts.items()}
-        for topic, parts in doc.items()
-        if topic != "_id"
-    }
+def read_watermarks() -> dict[str, datetime]:
+    doc = db()[META].find_one({"_id": "watermark"}) or {}
+    return {topic: t for topic, t in doc.items() if topic != "_id"}
 
 
 def get_meta(key: str) -> Doc | None:

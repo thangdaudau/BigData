@@ -84,9 +84,12 @@ def pipeline_run(spark: SparkSession, prepared: Path) -> Iterator[None]:
 def test_integration_counts(pipeline_run: None) -> None:
     metrics = list(serving.db()[serving.DAILY_METRICS].find())
     assert len(metrics) == 2 * N_DAYS
+    last_day = SIM_START + timedelta(days=N_DAYS - 1)
     for m in metrics:
         assert m["n_bronze"] == m["n_silver"] + m["n_quarantine"] + m["n_duplicates"]
         assert m["n_silver"] > 0
+        # Tác vụ 1 của ngày sau đếm bản ghi đến muộn; ngày cuối không có ngày sau
+        assert m.get("n_late") == (None if m["day"] == last_day else 0)
     assert serving.get_t_batch() == N_DAYS - 1
 
 

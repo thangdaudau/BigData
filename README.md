@@ -18,9 +18,9 @@ Luồng dữ liệu: `data/prepared/{A,B}` → bộ phát lại → Kafka (`tx_a
 
 | Thành phần | Làm gì | Code |
 |---|---|---|
-| Bộ phát lại | Đóng vai hai hệ thống thẻ và nguồn nhãn: đọc `data/prepared/`, gửi từng sự kiện vào Kafka đúng thời điểm theo thời gian nén; mỗi giây gửi một bản ghi nhịp (heartbeat) vào từng partition của mỗi topic | `replay/producer.py` |
+| Bộ phát lại | Đóng vai hai hệ thống thẻ và nguồn nhãn: đọc `data/prepared/`, gửi từng sự kiện vào Kafka đúng thời điểm theo thời gian nén | `replay/producer.py` |
 | Kafka | Nhận ba luồng sự kiện, mỗi topic 3 partition | — |
-| Ghi bronze | 3 truy vấn Spark Structured Streaming chép bản tin nguyên dạng từ Kafka xuống vùng bronze, ghi mốc nhịp đã ghi xong vào MongoDB | `jobs/bronze.py` |
+| Ghi bronze | 3 truy vấn Spark Structured Streaming chép bản tin nguyên dạng từ Kafka xuống vùng bronze; sau mỗi micro-batch của `tx_a`, `tx_b` ghi mốc (thời điểm giao dịch nhỏ nhất của micro-batch, chỉ tăng) vào MongoDB | `jobs/bronze.py` |
 | Speed Layer | Mỗi micro-batch 1 giây: chuẩn hóa, tính đặc trưng, chấm điểm bằng mô hình mới nhất, ghi điểm và tổng hợp theo giờ vào MongoDB | `jobs/speed.py` |
 | Ứng dụng streaming | Một driver Spark chạy cả 3 truy vấn ghi bronze và Speed Layer | `jobs/stream.py` |
 | Batch Layer, Tác vụ 1 | Với mỗi ngày mô phỏng đã đóng: bronze → silver và quarantine, tổng hợp theo giờ, đặc trưng vùng gold, đo độ lệch đặc trưng với Speed Layer, thống kê, cập nhật `T_batch`, dọn dữ liệu cũ | `jobs/daily.py` |
@@ -33,7 +33,7 @@ Luồng dữ liệu: `data/prepared/{A,B}` → bộ phát lại → Kafka (`tx_a
 Đường dẫn trong cột Code tính từ `src/fraud_lambda/`. Bốn cơ chế giữ các thành phần khớp nhau:
 
 - **Thời gian mô phỏng**: mọi thành phần quy đổi thời gian thật sang thời gian mô phỏng theo cùng α (`notes/summary.md` mục 2.3).
-- **Đóng ngày bằng heartbeat**: ngày D đóng khi mốc nhịp nhỏ nhất qua mọi topic và partition đã ghi xuống bronze vượt cuối ngày D cộng ngưỡng trễ (mục 3.1).
+- **Đóng ngày theo mốc của bronze**: ngày D đóng khi mốc của cả `tx_a` và `tx_b` vượt cuối ngày D cộng ngưỡng trễ; giao dịch đến sau đó được Tác vụ 1 của ngày sau đếm vào `daily_metrics` (mục 3.1).
 - **`T_batch`**: ngày mới nhất Batch Layer đã xử lý xong. Speed Layer lấy tổng hợp của các ngày ≤ `T_batch` từ Batch, phần sau từ chính nó (mục 3.4).
 - **Chạy lại được**: bộ phát lại làm tiếp từ file tiến độ, truy vấn streaming từ checkpoint trên Data Lake, bộ điều phối từ `T_batch` (mục 3).
 
@@ -85,7 +85,7 @@ Code chỉ đọc địa chỉ, thông tin xác thực và tham số từ biến
 | `AWS_REGION` | không đặt | Vùng của bucket |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | không đặt | Khóa truy cập S3. Không đặt thì Spark lấy quyền theo chuỗi mặc định của AWS SDK, trên EC2 là IAM role của máy |
 | `REPLAY_ALPHA` | `382` | Hệ số nén α. Phải cùng giá trị ở bộ phát lại và mọi job Spark |
-| `KAFKA_PARTITIONS` | `3` | Số partition mỗi topic: bộ phát lại tạo topic và gửi nhịp theo số này, bộ điều phối chờ nhịp của đủ ngần ấy partition |
+| `KAFKA_PARTITIONS` | `3` | Số partition mỗi topic khi bộ phát lại tạo topic (chạy local; trong cụm do Strimzi tạo) |
 | `BRONZE_TRIGGER_SECONDS` | max(30, 3600 / α) | Chu kỳ ghi bronze, giây thật |
 | `SPEED_TRIGGER` | `1 second` | Chu kỳ micro-batch của Speed Layer |
 | `MAX_OFFSETS_PER_TRIGGER` | `20000` | Số bản tin tối đa Speed Layer đọc mỗi micro-batch |

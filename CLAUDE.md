@@ -9,7 +9,7 @@ Hệ thống phát hiện gian lận thẻ theo kiến trúc Lambda (đồ án m
 ```bash
 uv sync --all-groups
 uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run pytest   # giống CI
-uv run pytest tests/test_orchestrator.py::test_topic_mark_needs_every_partition           # một test
+uv run pytest tests/test_orchestrator.py::test_closed_through           # một test
 ```
 
 - Python cố định 3.10 (khớp Python trong image Spark). `pymongo`, `numpy` trong `pyproject.toml` phải cùng phiên bản với `docker/spark/requirements.txt`.
@@ -31,7 +31,7 @@ Luồng dữ liệu: `data/prepared/{A,B}/day=.../data.parquet` → bộ phát l
 
 - **Hai nguồn**: A sinh bằng `sources/A_generator.py`, B lấy phần thô của bộ dữ liệu ngoài qua `sources/B_preparer.py`. Kịch bản: một ngân hàng, hai hệ thống xử lý thẻ. Chỉ trường thô đi vào hệ thống; mọi đặc trưng do pipeline tính.
 - **Thời gian mô phỏng**: 183 ngày (2018-04-01 → 2018-09-30) nén theo hệ số `REPLAY_ALPHA`. Giá trị này phải giống nhau ở bộ phát lại và mọi job Spark, vì nó quyết định ngưỡng trễ `LATE_EVENT` và TTL của `scored_transactions`. Ngày được đánh chỉ số từ 0 (`sim_day`, `day_index`, `day_end` trong `config.py`). Nhãn gian lận đến trễ 7 ngày (`LABEL_DELAY_DAYS`).
-- **Đóng ngày bằng heartbeat**: `replay/producer.py` mỗi giây gửi bản ghi nhịp vào *từng* partition của *mỗi* topic, sau khi `flush()` mọi sự kiện đến thời điểm đó. Truy vấn bronze (`jobs/bronze.py`) đo nhịp lớn nhất từng partition bằng `observe` rồi ghi vào `meta.marks`. `orchestrator/__main__.py` coi ngày D đã đóng khi mốc nhỏ nhất qua mọi topic và partition vượt `day_end(D) + LATE_EVENT`.
+- **Đóng ngày theo mốc của bronze**: truy vấn bronze của `tx_a`, `tx_b` (`jobs/bronze.py`) đo thời điểm giao dịch nhỏ nhất của mỗi micro-batch bằng `observe`, rồi ghi vào `meta` (`_id: "watermark"`) bằng `$max`. `orchestrator/__main__.py` coi ngày D đã đóng khi mốc của cả hai topic vượt `day_end(D) + LATE_EVENT`; topic nhãn không tham gia. Bộ phát lại không gửi gì thêm ngoài sự kiện. `daily.py` của ngày D đếm giao dịch của ngày D − 1 vào bronze sau khi ngày đó đã đóng (`n_late`).
 - **Speed Layer** (`jobs/stream.py` = 3 truy vấn bronze + `jobs/speed.py` trong cùng một driver): chấm điểm từng giao dịch, ghi `scored_transactions` và tổng hợp theo giờ `customer_hourly_speed`.
 - **Batch Layer**: orchestrator `spark-submit jobs/daily.py --day D` cho từng ngày đã đóng (bronze → silver/quarantine → tổng hợp giờ → đặc trưng gold → so lệch với Speed Layer → thống kê → đặt `T_batch` rồi dọn dữ liệu cũ), và chạy song song `jobs/train.py` mỗi 7 ngày kể từ ngày 27.
 - **Hợp nhất Batch/Speed**: `T_batch` (ngày mới nhất batch đã xong, trong `meta`) là ranh giới. Speed lấy tổng hợp giờ của ngày ≤ `T_batch` từ `customer_hourly_batch`, phần sau từ `customer_hourly_speed`. Batch và Speed dùng chung `features.py`, `normalize.py`, `schema.py`; `daily.py` đo `feature_mismatch_rate` giữa hai bên.

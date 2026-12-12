@@ -8,7 +8,7 @@ from fraud_lambda.schema import B_CATEGORICAL, MESSAGE_A, MESSAGE_B, SILVER_COLU
 
 
 def a_msg(tx: int | None, ts: str | None, amount: float | None, cust: int | None = 7) -> Any:
-    return (tx, ts, cust, 42, amount, None)
+    return (tx, ts, cust, 42, amount)
 
 
 def test_normalize_a(spark: SparkSession) -> None:
@@ -47,7 +47,7 @@ def test_normalize_a(spark: SparkSession) -> None:
 
 def test_normalize_b(spark: SparkSession) -> None:
     cats = [f"{c}_v" for c in B_CATEGORICAL]
-    row = ("TXN_1", "2018-06-14 19:42:07", "CUST_A_1", 109.24, 50.9, 0, 1059, *cats, None)
+    row = ("TXN_1", "2018-06-14 19:42:07", "CUST_A_1", 109.24, 50.9, 0, 1059, *cats)
     out = normalize(spark.createDataFrame([row], MESSAGE_B), "B")
     (r,) = out.valid.collect()
     assert out.valid.columns == SILVER_COLUMNS["B"]

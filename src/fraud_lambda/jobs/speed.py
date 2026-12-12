@@ -30,7 +30,6 @@ from pyspark.sql.types import (
 from fraud_lambda import serving
 from fraud_lambda.config import (
     CHECKPOINTS,
-    HEARTBEAT,
     MAX_OFFSETS_PER_TRIGGER,
     SPEED_TRIGGER,
     TOPIC_A,
@@ -197,7 +196,7 @@ def add_hourly_speed(docs: list[dict[str, Any]], batch_id: int) -> None:
 def process_source(spark: SparkSession, kafka_rows: DataFrame, source: str, batch_id: int) -> int:
     topic = TX_TOPIC[source]
     msgs = parse(kafka_rows.where(F.col("topic") == topic), topic)
-    msgs = msgs.where(F.col(HEARTBEAT).isNull()).drop("partition")
+    msgs = msgs.drop("partition")
     tx = normalize(msgs, source).valid.persist()
     try:
         return score_source(spark, tx, source, batch_id)
