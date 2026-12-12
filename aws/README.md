@@ -101,7 +101,13 @@ Mọi tài nguyên nằm ở vùng `ap-southeast-1` (Singapore).
 
 ### Dựng hạ tầng
 
-Chạy từ thư mục gốc của dự án, cần AWS CLI đã đăng nhập (`aws login`) và Session Manager plugin:
+Chạy từ thư mục gốc của dự án, cần AWS CLI đã đăng nhập (`aws login`) và Session Manager plugin [^13]. Trên Windows, bộ cài đặt plugin vào `C:\Program Files\Amazon\SessionManagerPlugin\bin` nhưng không thêm thư mục này vào PATH; thiếu thì `aws ssm start-session` báo `SessionManagerPlugin is not found`. Thêm vào PATH của người dùng bằng PowerShell rồi mở terminal mới:
+
+```powershell
+[Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";C:\Program Files\Amazon\SessionManagerPlugin\bin", "User")
+```
+
+Dựng hạ tầng:
 
 ```bash
 terraform -chdir=aws init
@@ -110,6 +116,13 @@ terraform -chdir=aws output
 ```
 
 `output` in ra ID của 4 máy và tên bucket. Tên bucket điền vào `LAKE_BUCKET` trong `kubernetes/apps/kustomization.yaml`.
+
+Session Manager chỉ vào được máy khi SSM Agent trên máy đã đăng ký với AWS. Máy `running` chưa chắc đã đăng ký: role IAM vừa tạo cần một lúc mới có hiệu lực, trong lúc đó agent thử lại thưa dần, có máy mất trên 15 phút. Kiểm tra đủ 4 máy `Online`; máy nào chậm thì khởi động lại để agent thử ngay:
+
+```bash
+aws ssm describe-instance-information --region ap-southeast-1 --query 'InstanceInformationList[].[InstanceId,PingStatus]' --output text
+aws ec2 reboot-instances --region ap-southeast-1 --instance-ids <id máy chưa Online>
+```
 
 k3s cài xong vài phút sau khi máy bật. Vào shell của server bằng Session Manager [^8] rồi kiểm tra cụm có đủ 4 máy `Ready`:
 
@@ -166,3 +179,5 @@ Khi 4 máy chạy, chi phí khoảng 1,08 USD/giờ: máy 4 × 0,252 USD/giờ [
 [^11]: [Amazon EBS pricing](https://aws.amazon.com/ebs/pricing/)
 
 [^12]: [Amazon VPC pricing](https://aws.amazon.com/vpc/pricing/)
+
+[^13]: [Install the Session Manager plugin on Windows - AWS Systems Manager](https://docs.aws.amazon.com/systems-manager/latest/userguide/install-plugin-windows.html)
