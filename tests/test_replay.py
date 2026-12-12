@@ -106,6 +106,18 @@ def test_events_resume_after(prepared: Path) -> None:
     assert list(events(prepared, N_DAYS, 1.0, after)) == full
 
 
+def test_events_from_first_day(prepared: Path) -> None:
+    start = SIM_START + timedelta(days=8)
+    full = [e for e in events(prepared, N_DAYS, 1.0, None) if e.time >= start]
+    assert full
+    assert list(events(prepared, N_DAYS, 1.0, None, first_day=8)) == full
+    # Chạy lại sau khi đã phát một phần: tiến độ trong file trạng thái được ưu tiên
+    after = start + timedelta(hours=5)
+    assert list(events(prepared, N_DAYS, 1.0, after, first_day=8)) == [
+        e for e in full if e.time > after
+    ]
+
+
 def test_sampled_labels_follow_transactions(prepared: Path) -> None:
     evs = list(events(prepared, N_DAYS, 0.3, None))
     a_customers = {e.key for e in evs if e.topic == TOPIC_A}

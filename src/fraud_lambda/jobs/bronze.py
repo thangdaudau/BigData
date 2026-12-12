@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 from datetime import datetime
-from typing import Any
+from pathlib import Path
+from typing import Any, cast
 
 from pyspark.errors import AnalysisException
 from pyspark.sql import Column, DataFrame, SparkSession
@@ -103,9 +105,43 @@ def offsets_behind(sources: list[dict[str, Any]]) -> int | None:
     return max(values) if values else None
 
 
+def rss_mb(pid: int | str) -> float | None:
+    """Bộ nhớ thật (RSS, MiB) của một tiến trình, đọc từ /proc."""
+    try:
+        status = Path(f"/proc/{pid}/status").read_text()
+    except OSError:
+        return None
+    for line in status.splitlines():
+        if line.startswith("VmRSS:"):
+            return int(line.split()[1]) / 1024
+    return None
+
+
+def driver_memory(jvm: Any) -> dict[str, float | None]:
+    """Bộ nhớ của driver (MiB): heap và ngoài heap của JVM, tổng thời gian GC (ms), RSS của
+    JVM (tiến trình cha của Python) và của tiến trình Python."""
+    management = jvm.java.lang.management.ManagementFactory
+    memory = management.getMemoryMXBean()
+    heap = memory.getHeapMemoryUsage()
+    gc_ms = sum(int(gc.getCollectionTime()) for gc in management.getGarbageCollectorMXBeans())
+    return {
+        "heap_used_mb": heap.getUsed() / 2**20,
+        "heap_committed_mb": heap.getCommitted() / 2**20,
+        "nonheap_used_mb": memory.getNonHeapMemoryUsage().getUsed() / 2**20,
+        "gc_ms": gc_ms,
+        "jvm_rss_mb": rss_mb(os.getppid()),
+        "python_rss_mb": rss_mb("self"),
+    }
+
+
 class MarkListener(StreamingQueryListener):
     """Sau mỗi lô đã commit của truy vấn bronze giao dịch, ghi mốc của topic vào `meta`;
-    ghi tiến trình của mọi truy vấn (thông lượng, số bản ghi tồn) vào `stream_progress`."""
+    ghi tiến trình của mọi truy vấn (thông lượng, số bản ghi tồn, thời gian từng pha, bộ nhớ
+    driver) vào `stream_progress`."""
+
+    def __init__(self, spark: SparkSession) -> None:
+        # Cổng py4j sang JVM của driver; PySpark không công khai thuộc tính này
+        self.jvm: Any = cast(Any, spark.sparkContext)._jvm
 
     def onQueryStarted(self, event: QueryStartedEvent) -> None:
         pass
@@ -121,6 +157,8 @@ class MarkListener(StreamingQueryListener):
             "input_rate": p.inputRowsPerSecond,
             "process_rate": p.processedRowsPerSecond,
             "offsets_behind": offsets_behind([dict(s) for s in p.sources]),
+            "duration_ms": dict(p.durationMs),
+            **driver_memory(self.jvm),
         }
         serving.record_progress(doc)
         for name, row in p.observedMetrics.items():
@@ -135,7 +173,7 @@ class MarkListener(StreamingQueryListener):
 
 
 def start_bronze(spark: SparkSession) -> list[StreamingQuery]:
-    spark.streams.addListener(MarkListener())
+    spark.streams.addListener(MarkListener(spark))
     return [start_bronze_query(spark, t) for t in TOPICS]
 
 

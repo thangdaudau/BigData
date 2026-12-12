@@ -28,6 +28,12 @@ variable "replay_days" {
   default     = 183
 }
 
+variable "replay_first_day" {
+  description = "Ngày bắt đầu phát; các ngày trước đó nạp sẵn bằng jobs/preload.py"
+  type        = number
+  default     = 0
+}
+
 variable "replay_sample" {
   description = "Tỷ lệ khách được phát (1 là toàn bộ)"
   type        = number

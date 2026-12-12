@@ -103,7 +103,7 @@ Hai máy phát cùng subnet, trong security group `replay`: chiều ra mọi nơ
 - Loại máy: biến `replay_instance_type`, mặc định `c7i.large` (2 vCPU, 4 GiB RAM); ổ gốc gp3 20 GB; Ubuntu 24.04.
 - Kiểu thuê: spot loại persistent, AWS thu hồi thì máy dừng (không xóa), ổ giữ file tiến độ; có chỗ trống lại thì máy chạy tiếp.
 - Lần khởi động đầu, máy chạy `replay.sh.tftpl` (Terraform điền giá trị): cài uv, clone repo ở `replay_git_ref` vào `/opt/fraud`, `uv sync --no-dev`, cài AWS CLI, rồi bật dịch vụ systemd `fraud-replay`.
-- Mỗi lần khởi động, `fraud-replay` kéo dữ liệu của nguồn mình từ `s3://<bucket>/replay-input/<nguồn>/`, rồi chạy `fraud_lambda.replay.producer --source <nguồn>` với `--days`, `--sample` từ biến `replay_days`, `replay_sample`; `REPLAY_ALPHA` lấy từ biến `replay_alpha`, phải bằng giá trị trong `kubernetes/apps/kustomization.yaml`. Bộ phát lỗi (Kafka chưa sẵn sàng, chưa có dữ liệu) thì systemd chạy lại sau 10 giây. Tiến độ lưu ở `/var/lib/fraud-replay/state.json`.
+- Mỗi lần khởi động, `fraud-replay` kéo dữ liệu của nguồn mình từ `s3://<bucket>/replay-input/<nguồn>/`, rồi chạy `fraud_lambda.replay.producer --source <nguồn>` với `--days`, `--first-day`, `--sample` từ biến `replay_days`, `replay_first_day`, `replay_sample`; `REPLAY_ALPHA` lấy từ biến `replay_alpha`, phải bằng giá trị trong `kubernetes/apps/kustomization.yaml`. Bộ phát lỗi (Kafka chưa sẵn sàng, chưa có dữ liệu) thì systemd chạy lại sau 10 giây. Tiến độ lưu ở `/var/lib/fraud-replay/state.json`.
 - Địa chỉ Kafka là cổng 32100 trên IP riêng của 4 máy cụm.
 - Đổi một biến `replay_*` thì Terraform tạo lại hai máy và phát lại từ đầu.
 

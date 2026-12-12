@@ -1,6 +1,7 @@
 """Bộ phát lại: gửi giao dịch A, B và nhãn phản hồi vào Kafka theo thời gian nén.
 
-Chạy từ thư mục gốc dự án: `python -m fraud_lambda.replay.producer [--days N] [--sample F]`.
+Chạy từ thư mục gốc dự án:
+`python -m fraud_lambda.replay.producer [--days N] [--first-day D] [--sample F]`.
 Hệ số nén lấy từ biến môi trường `REPLAY_ALPHA` (mặc định 382), cùng giá trị với các thành phần
 khác. Mỗi giây lưu thời gian mô phỏng đã phát vào file trạng thái (`--state`); chạy lại thì phát
 tiếp từ đó.
@@ -114,11 +115,16 @@ def tx_events(prepared: Path, day: int, sample: float, sources: str) -> Iterator
 
 
 def events(
-    prepared: Path, days: int, sample: float, after: datetime | None, sources: str = "AB"
+    prepared: Path,
+    days: int,
+    sample: float,
+    after: datetime | None,
+    sources: str = "AB",
+    first_day: int = 0,
 ) -> Iterator[Event]:
-    """Mọi sự kiện của các nguồn trong `sources` trong `days` ngày đầu, xếp theo thời gian mô
-    phỏng, bỏ các sự kiện ≤ `after`."""
-    first = 0 if after is None else max(0, (after - SIM_START).days)
+    """Mọi sự kiện của các nguồn trong `sources` từ ngày `first_day` đến hết ngày `days - 1`,
+    xếp theo thời gian mô phỏng, bỏ các sự kiện ≤ `after`."""
+    first = first_day if after is None else max(first_day, (after - SIM_START).days)
     for day in range(first, days):
         for e in sorted(tx_events(prepared, day, sample, sources)):
             if after is None or e.time > after:
@@ -148,7 +154,9 @@ def create_topics() -> None:
     admin.close()
 
 
-def replay(prepared: Path, days: int, sample: float, state_path: Path, sources: str) -> None:
+def replay(
+    prepared: Path, days: int, first_day: int, sample: float, state_path: Path, sources: str
+) -> None:
     producer = KafkaProducer(
         bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS,
         key_serializer=lambda k: str(k).encode(),
@@ -157,11 +165,11 @@ def replay(prepared: Path, days: int, sample: float, state_path: Path, sources: 
         acks=1,
     )
     resume = load_state(state_path)
-    t0_sim = resume or SIM_START
+    t0_sim = resume or SIM_START + timedelta(days=first_day)
     t0_wall = time.time()
     print(f"Phát từ {t0_sim} đến hết ngày {days - 1}, α = {ALPHA}")
 
-    pending = events(prepared, days, sample, resume, sources)
+    pending = events(prepared, days, sample, resume, sources, first_day)
     nxt = next(pending, None)
     sent = 0
     next_save = t0_wall + 1
@@ -192,6 +200,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--prepared", type=Path, default=Path("data/prepared"))
     parser.add_argument("--days", type=int, default=SIM_DAYS, help="số ngày phát, tính từ ngày 0")
+    parser.add_argument(
+        "--first-day",
+        type=int,
+        default=0,
+        help="ngày bắt đầu phát (các ngày trước đó nạp sẵn bằng jobs/preload.py)",
+    )
     parser.add_argument("--sample", type=float, default=1.0, help="tỷ lệ khách được phát")
     parser.add_argument(
         "--state", type=Path, default=Path("data/replay/state.json"), help="file lưu tiến độ phát"
@@ -206,4 +220,6 @@ if __name__ == "__main__":
     if args.create_topics:
         create_topics()
     else:
-        replay(args.prepared, args.days, args.sample, args.state, args.source or "AB")
+        replay(
+            args.prepared, args.days, args.first_day, args.sample, args.state, args.source or "AB"
+        )

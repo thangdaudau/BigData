@@ -117,23 +117,36 @@ def local_frame(spark: SparkSession, rows: list[dict[str, Any]], schema: StructT
     return spark.createDataFrame(table, schema).coalesce(1)
 
 
+def without_batch(doc: dict[str, Any], batch_id: int) -> dict[str, Any] | None:
+    """Bỏ phần micro-batch `batch_id` đã cộng vào document tổng hợp giờ của Speed Layer.
+    Micro-batch chạy lại sau khi driver dừng giữa chừng thấy phần `$inc` của lần chạy trước;
+    trừ đi để đặc trưng không đếm giao dịch của chính nó hai lần."""
+    if doc.get("last_batch_id") != batch_id:
+        return doc
+    nb = doc["nb_tx"] - doc["batch_nb"]
+    if nb == 0:
+        return None
+    return doc | {"nb_tx": nb, "sum_amount": doc["sum_amount"] - doc["batch_sum"]}
+
+
 def prior_hourly(
-    spark: SparkSession, customers: list[str], first_hour: datetime, last_hour: datetime
-) -> DataFrame:
+    customers: list[str], first_hour: datetime, last_hour: datetime, batch_id: int
+) -> list[dict[str, Any]]:
     """Tổng hợp theo giờ của các khách, hợp nhất theo `T_batch`: giờ thuộc ngày ≤ T_batch lấy
     từ `customer_hourly_batch`, còn lại từ `customer_hourly_speed`."""
     t_batch_end = day_end(serving.get_t_batch())
     lo = first_hour - timedelta(hours=MAX_WINDOW_HOURS)
     d = serving.db()
-    names = PRIOR_SCHEMA.fieldNames()
-    rows: list[dict[str, Any]] = []
-    for coll, hours in (
-        (serving.HOURLY_BATCH, {"$gte": lo, "$lte": last_hour, "$lt": t_batch_end}),
-        (serving.HOURLY_SPEED, {"$gte": max(lo, t_batch_end), "$lte": last_hour}),
-    ):
-        query = {"customer_id": {"$in": customers}, "hour": hours}
-        rows.extend(d[coll].find(query, {n: 1 for n in names} | {"_id": 0}))
-    return local_frame(spark, rows, PRIOR_SCHEMA)
+    fields = {n: 1 for n in PRIOR_SCHEMA.fieldNames()} | {"_id": 0}
+    query = {"customer_id": {"$in": customers}}
+    batch_hours = {"$gte": lo, "$lte": last_hour, "$lt": t_batch_end}
+    rows = list(d[serving.HOURLY_BATCH].find(query | {"hour": batch_hours}, fields))
+    speed_hours = {"$gte": max(lo, t_batch_end), "$lte": last_hour}
+    own = {"last_batch_id": 1, "batch_nb": 1, "batch_sum": 1}
+    for doc in d[serving.HOURLY_SPEED].find(query | {"hour": speed_hours}, fields | own):
+        if (kept := without_batch(doc, batch_id)) is not None:
+            rows.append(kept)
+    return rows
 
 
 def terminal_lookup(spark: SparkSession, keys: list[tuple[int, date]]) -> DataFrame:
@@ -162,7 +175,8 @@ def score(feats: DataFrame, source: str) -> tuple[DataFrame, str | None]:
 
 
 def add_hourly_speed(docs: list[dict[str, Any]], batch_id: int) -> None:
-    """Một lệnh `$inc` cho mỗi (khách, giờ); bỏ qua nếu micro-batch này đã cộng rồi."""
+    """Một lệnh `$inc` cho mỗi (khách, giờ); bỏ qua nếu micro-batch này đã cộng rồi. Phần của
+    micro-batch giữ lại trong `batch_nb`, `batch_sum` cho `without_batch`."""
     totals: dict[tuple[str, datetime], list[float]] = defaultdict(lambda: [0, 0.0])
     for doc in docs:
         hour = doc["event_time"].replace(minute=0, second=0, microsecond=0)
@@ -177,7 +191,13 @@ def add_hourly_speed(docs: list[dict[str, Any]], batch_id: int) -> None:
             },
             {
                 "$inc": {"nb_tx": int(nb), "sum_amount": amount},
-                "$set": {"customer_id": cust, "hour": hour, "last_batch_id": batch_id},
+                "$set": {
+                    "customer_id": cust,
+                    "hour": hour,
+                    "last_batch_id": batch_id,
+                    "batch_nb": int(nb),
+                    "batch_sum": amount,
+                },
             },
             upsert=True,
         )
@@ -205,6 +225,7 @@ def process_source(spark: SparkSession, kafka_rows: DataFrame, source: str, batc
 
 
 def score_source(spark: SparkSession, tx: DataFrame, source: str, batch_id: int) -> int:
+    laps = serving.Laps()
     # Khách, giờ và (terminal, ngày) có trong micro-batch, lấy về driver trong một lần
     key_cols = [F.col("customer_id"), F.date_trunc("hour", "event_time").alias("hour")]
     if source == "A":
@@ -212,11 +233,16 @@ def score_source(spark: SparkSession, tx: DataFrame, source: str, batch_id: int)
     keys = tx.select(*key_cols).distinct().collect()
     if not keys:
         return 0
+    laps("keys")
     hours = [r["hour"] for r in keys]
-    prior = prior_hourly(spark, list({r["customer_id"] for r in keys}), min(hours), max(hours))
+    customers = list({r["customer_id"] for r in keys})
+    prior_rows = prior_hourly(customers, min(hours), max(hours), batch_id)
+    laps("prior_mongo")
+    prior = local_frame(spark, prior_rows, PRIOR_SCHEMA)
     terminal = None
     if source == "A":
         terminal = terminal_lookup(spark, list({(r["terminal_id"], r["day"]) for r in keys}))
+    laps("lookup_frames")
     scored, version = score(build_features(tx, prior, terminal), source)
     columns = [*SILVER_COLUMNS[source], "kafka_ts", *COMPUTED_FEATURES[source], "risk_score"]
     now = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -224,10 +250,14 @@ def score_source(spark: SparkSession, tx: DataFrame, source: str, batch_id: int)
         {"_id": r["tx_id"], **r.asDict(), "model_version": version, "scored_at": now}
         for r in scored.select(*columns).collect()
     ]
+    laps("score_collect")
     serving.upsert_many(serving.db()[serving.SCORED], docs)
+    laps("upsert_scored")
     add_hourly_speed(docs, batch_id)
+    laps("inc_hourly")
     latencies = [(now - d["kafka_ts"]).total_seconds() for d in docs]
-    serving.record_latency(batch_id, source, now, latencies)
+    stats = {"steps": laps.steps, "n_customers": len(customers), "n_prior": len(prior_rows)}
+    serving.record_latency(batch_id, source, now, latencies, stats)
     return len(docs)
 
 

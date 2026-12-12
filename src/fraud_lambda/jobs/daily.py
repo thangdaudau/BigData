@@ -232,27 +232,34 @@ def cleanup(day: int) -> None:
 
 def run_day(spark: SparkSession, day: int) -> None:
     started = time.time()
+    laps = serving.Laps()
     serving.ensure_indexes()
     counts = {s: normalize_day(spark, s, day) for s in SOURCES}
+    laps("normalize")
 
     # Bước 2: tổng hợp khách hàng theo giờ của ngày D
     for s in SOURCES:
         hourly = hourly_aggregates(read_silver(spark, s, day, day))
         serving.write_dataframe(hourly, serving.HOURLY_BATCH, hourly_doc)
+    laps("hourly")
 
     lab = labels(spark).cache()
     # Bước 3: đặc trưng terminal cho ngày D + 2
     target = day + FEATURES_AHEAD_DAYS
     serving.write_dataframe(terminal_for(spark, target, lab), serving.TERMINAL, terminal_doc)
+    laps("terminal")
 
     for s in SOURCES:
         # Bước 4: đặc trưng của ngày D
         write_day(day_features(spark, s, day, lab), features_path(s), day)
         gold = spark.read.parquet(features_path(s)).where(silver_days(day, day))
+        laps("features")
         # Bước 5: so với Speed Layer
         rate, n_compared = mismatch_rate(gold, speed_features(spark, s, day), s)
+        laps("mismatch")
         # Bước 6: thống kê
         write_stats(spark, s, day, lab)
+        laps("stats")
         serving.upsert_many(
             serving.db()[serving.DAILY_METRICS],
             [
@@ -269,8 +276,14 @@ def run_day(spark: SparkSession, day: int) -> None:
         )
         if day > 0:
             count_late(spark, s, day - 1)
+        laps("late")
     lab.unpersist()
     cleanup(day)
+    laps("cleanup")
+    ids = [f"{sim_day(day)}|{s}" for s in SOURCES]
+    serving.db()[serving.DAILY_METRICS].update_many(
+        {"_id": {"$in": ids}}, {"$set": {"steps": laps.steps}}
+    )
     print(f"Ngày {sim_day(day)} xong sau {time.time() - started:.1f} s: {counts}")
 
 

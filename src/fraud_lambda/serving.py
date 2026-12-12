@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Iterable, Iterator
 from datetime import datetime
 from functools import cache
@@ -123,6 +124,20 @@ def read_dataframe(
 # --- chỉ số vận hành ---
 
 
+class Laps:
+    """Đo thời gian từng bước: mỗi lần gọi `laps("tên")` cộng thời gian từ lần gọi trước (hoặc
+    từ lúc tạo) vào bước đó, đơn vị giây."""
+
+    def __init__(self) -> None:
+        self.steps: dict[str, float] = {}
+        self._last = time.perf_counter()
+
+    def __call__(self, step: str) -> None:
+        now = time.perf_counter()
+        self.steps[step] = round(self.steps.get(step, 0.0) + now - self._last, 3)
+        self._last = now
+
+
 def latency_buckets(latencies: Iterable[float]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for s in latencies:
@@ -146,8 +161,11 @@ def latency_quantiles(buckets: dict[str, int], qs: Iterable[float]) -> list[floa
     return out
 
 
-def record_latency(batch_id: int, source: str, at: datetime, latencies: list[float]) -> None:
-    """Số đếm độ trễ của một micro-batch; ghi lại cùng `_id` nếu micro-batch chạy lại."""
+def record_latency(
+    batch_id: int, source: str, at: datetime, latencies: list[float], stats: Doc
+) -> None:
+    """Số đếm độ trễ của một micro-batch kèm `stats` (thời gian từng bước, cỡ dữ liệu tra);
+    ghi lại cùng `_id` nếu micro-batch chạy lại."""
     if latencies:
         db()[SPEED_LATENCY].replace_one(
             {"_id": f"{batch_id}:{source}"},
@@ -157,6 +175,7 @@ def record_latency(batch_id: int, source: str, at: datetime, latencies: list[flo
                 "at": at,
                 "n": len(latencies),
                 "buckets": latency_buckets(latencies),
+                **stats,
             },
             upsert=True,
         )

@@ -253,16 +253,17 @@ resource "aws_instance" "replay_nodes" {
     ignore_changes = [ami]
   }
 
-  # Đổi số ngày, mẫu hay α thì tạo lại máy và phát lại từ đầu
+  # Đổi số ngày, ngày đầu, mẫu hay α thì tạo lại máy và phát lại từ đầu
   user_data_replace_on_change = true
   user_data = templatefile("${path.module}/replay.sh.tftpl", {
-    source  = each.key
-    region  = data.aws_region.current.region
-    git_ref = var.replay_git_ref
-    bucket  = aws_s3_bucket.lake_bucket.bucket
-    alpha   = var.replay_alpha
-    days    = var.replay_days
-    sample  = var.replay_sample
+    source    = each.key
+    region    = data.aws_region.current.region
+    git_ref   = var.replay_git_ref
+    bucket    = aws_s3_bucket.lake_bucket.bucket
+    alpha     = var.replay_alpha
+    days      = var.replay_days
+    first_day = var.replay_first_day
+    sample    = var.replay_sample
     # Cổng bootstrap trên mọi máy của cụm (NodePort mở trên mọi máy)
     bootstrap = join(",", [
       for ip in concat([aws_instance.control_plane_node.private_ip], aws_instance.worker_nodes[*].private_ip) :

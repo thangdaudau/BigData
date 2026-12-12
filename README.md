@@ -303,6 +303,18 @@ sudo journalctl -u fraud-replay -f
 terraform -chdir=aws apply -var replay_days=10
 ```
 
+**Bắt đầu từ ngày D.** `jobs/preload.py` nạp sẵn bronze của các ngày 0..D-1 lên S3 như thể chúng đã được phát qua Kafka: bản ghi chia theo chu kỳ ghi của truy vấn bronze, kèm nhật ký `_spark_metadata` của sink và checkpoint của truy vấn bronze ở offset 0. Job đặt mốc của hai topic giao dịch qua ngày D-1, nên bộ điều phối chạy batch và huấn luyện cho các ngày đã nạp. Trình tự, vd D = 30, phát đến hết ngày 59:
+
+1. Dựng hạ tầng với `-var replay_first_day=30 -var replay_days=60` (mục 8.2–8.5), chưa đưa gì lên `replay-input/` nên máy phát còn chờ.
+2. Đưa dữ liệu các ngày 0–29 lên `s3://<bucket>/preload-input/<nguồn>/`, rồi chạy job trong cụm và dựng lại driver của Speed Layer để truy vấn bronze đọc checkpoint mới:
+
+   ```bash
+   kubectl exec -n fraud deploy/orchestrator -- python3 -m fraud_lambda.orchestrator --run preload.py --day 30
+   kubectl delete pod -n fraud stream-driver
+   ```
+
+3. Chờ `T_batch` = 29 (bảng điều khiển, mục 10), rồi đưa dữ liệu các ngày 23–59 lên `replay-input/` (nhãn của ngày 30–36 lấy từ giao dịch ngày 23–29). Máy phát bắt đầu phát từ ngày 30.
+
 ### 8.7. Dừng và xóa
 
 - **Dừng máy giữa các buổi làm**: theo `aws/README.md` mục "Dừng và xóa". Bật lại thì k3s, Argo CD và mọi Pod tự chạy lại; Kafka, MongoDB giữ dữ liệu trên ổ của máy.

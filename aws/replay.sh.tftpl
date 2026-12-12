@@ -32,7 +32,7 @@ EnvironmentFile=/etc/fraud-replay.env
 WorkingDirectory=/opt/fraud
 StateDirectory=fraud-replay
 ExecStartPre=/snap/bin/aws s3 sync --only-show-errors s3://${bucket}/replay-input/${source}/ /opt/fraud/data/prepared/${source}/
-ExecStart=/opt/fraud/.venv/bin/python -m fraud_lambda.replay.producer --source ${source} --prepared /opt/fraud/data/prepared --days ${days} --sample ${sample} --state /var/lib/fraud-replay/state.json
+ExecStart=/opt/fraud/.venv/bin/python -m fraud_lambda.replay.producer --source ${source} --prepared /opt/fraud/data/prepared --days ${days} --first-day ${first_day} --sample ${sample} --state /var/lib/fraud-replay/state.json
 Restart=on-failure
 RestartSec=10
 

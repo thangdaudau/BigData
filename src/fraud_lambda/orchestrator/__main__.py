@@ -1,7 +1,8 @@
 """Bộ điều phối: đọc `meta`, chạy batch của ngày đã đóng và huấn luyện lại (mục 3).
 
-`python3 -m fraud_lambda.orchestrator [--until D]`. Có biến `SPARK_IMAGE` (chạy trong cụm
-Kubernetes) thì mỗi job là một SparkApplication, không thì gọi spark-submit (compose).
+`python3 -m fraud_lambda.orchestrator [--until D]`; `--run JOB --day D` chỉ chạy một job (vd
+`preload.py`) rồi thoát. Có biến `SPARK_IMAGE` (chạy trong cụm Kubernetes) thì mỗi job là một
+SparkApplication, không thì gọi spark-submit (compose).
 """
 
 from __future__ import annotations
@@ -82,11 +83,12 @@ class SparkSubmit:
 class SparkOperator:
     """Tạo SparkApplication cho Spark Operator trong cụm Kubernetes."""
 
-    def __init__(self, image: str) -> None:
+    def __init__(self, image: str, clean: bool) -> None:
         self.image = image
         self.cluster = sparkapp.Cluster()
-        # Job còn sót từ bộ điều phối trước (vd Pod bị dựng lại) sẽ chạy trùng với job mới
-        self.cluster.delete_launched()
+        if clean:
+            # Job còn sót từ bộ điều phối trước (vd Pod bị dựng lại) sẽ chạy trùng với job mới
+            self.cluster.delete_launched()
 
     def start(self, job: str, day: int) -> Job:
         name = f"{Path(job).stem}-{day}-{int(time.time())}"
@@ -94,9 +96,9 @@ class SparkOperator:
         return sparkapp.SparkAppJob(self.cluster, name)
 
 
-def make_launcher() -> Launcher:
+def make_launcher(clean: bool = True) -> Launcher:
     image = os.environ.get("SPARK_IMAGE")
-    return SparkOperator(image) if image else SparkSubmit()
+    return SparkOperator(image, clean) if image else SparkSubmit()
 
 
 def run(launcher: Launcher, job: str, day: int) -> int:
@@ -146,4 +148,9 @@ def main(until: int) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--until", type=int, default=SIM_DAYS - 1, help="ngày cuối cần xử lý")
-    main(parser.parse_args().until)
+    parser.add_argument("--run", metavar="JOB", help="chỉ chạy job này (vd preload.py) rồi thoát")
+    parser.add_argument("--day", type=int, help="tham số --day của job chạy bằng --run")
+    args = parser.parse_args()
+    if args.run:
+        raise SystemExit(run(make_launcher(clean=False), args.run, args.day))
+    main(args.until)
