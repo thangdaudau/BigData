@@ -105,6 +105,8 @@ Cài trên Windows: `winget install stackrox.kube-linter YannHamon.kubeconform`.
 
 ## Lệnh vận hành
 
+Các lệnh dưới đây cần biến `KUBECONFIG` trỏ tới `.kube/config`; trong VS Code đặt bằng `terminal.integrated.env.windows` trong `.vscode/settings.json` (`aws/README.md` mục "Dùng kubectl từ máy cá nhân").
+
 | Việc | Lệnh |
 |---|---|
 | Trạng thái các Application | `kubectl get applications -n argocd` |

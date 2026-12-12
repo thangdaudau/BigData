@@ -219,7 +219,7 @@ Hai máy phát (`c7i.large`, mỗi máy 2 vCPU) thuê spot, dùng 4 vCPU của h
 
 Dựng theo `aws/README.md` mục "Dựng hạ tầng": Terraform tạo 4 máy EC2 cài sẵn k3s, 2 máy phát (mục 8.6), IAM role cho máy, security group và bucket S3. Hạn mức on-demand chưa đủ 16 vCPU thì thuê một phần máy theo giá spot bằng biến `spot_nodes`, vd `terraform -chdir=aws apply -var spot_nodes=2` (2 máy spot, 2 máy on-demand).
 
-Mở đường tới API của cụm (chạy trong một terminal riêng suốt buổi làm việc) và lấy kubeconfig về `.kube/config` theo `aws/README.md` mục "Dùng kubectl từ máy cá nhân". Các lệnh `kubectl`, `helm` dưới đây giả định biến `KUBECONFIG` trỏ tới file đó:
+Mở đường tới API của cụm (chạy trong một terminal riêng suốt buổi làm việc) và lấy kubeconfig về `.kube/config` theo `aws/README.md` mục "Dùng kubectl từ máy cá nhân". Các lệnh `kubectl`, `helm` dưới đây giả định biến `KUBECONFIG` trỏ tới file đó; trong VS Code đặt biến này bằng `terminal.integrated.env.windows` trong `.vscode/settings.json` (cùng mục của `aws/README.md`):
 
 ```bash
 kubectl get nodes
@@ -378,6 +378,8 @@ Dashboard Streamlit đọc MongoDB, gồm ba phần:
 |---|---|
 | Local | `uv run --group dashboard streamlit run src/fraud_lambda/dashboard/app.py` |
 | Cụm | `kubectl port-forward -n fraud svc/dashboard 8501:8501`, mở http://localhost:8501 |
+
+Lệnh `kubectl` trên cụm cần biến `KUBECONFIG` trỏ tới `.kube/config`; trong VS Code đặt bằng `terminal.integrated.env.windows` trong `.vscode/settings.json` (mục 8.2).
 
 Các lệnh vận hành khác trên cụm (giao diện Argo CD, log của Speed Layer và bộ điều phối, danh sách job Spark) ở `kubernetes/README.md` mục "Lệnh vận hành".
 

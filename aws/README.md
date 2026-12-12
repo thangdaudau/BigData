@@ -157,7 +157,13 @@ Kubeconfig của k3s nằm ở `/etc/rancher/k3s/k3s.yaml` trên server, đã tr
 kubectl --kubeconfig .kube/config get nodes
 ```
 
-Đặt biến môi trường `KUBECONFIG` trỏ tới file này thì các lệnh `kubectl`, `helm` không cần `--kubeconfig`.
+Đặt biến môi trường `KUBECONFIG` trỏ tới file này thì các lệnh `kubectl`, `helm` không cần `--kubeconfig`. Trong VS Code, thêm đoạn sau vào `.vscode/settings.json` thì mọi terminal mở sau đó có sẵn biến này (Linux, macOS dùng khóa `terminal.integrated.env.linux`, `terminal.integrated.env.osx`):
+
+```json
+"terminal.integrated.env.windows": {
+  "KUBECONFIG": "${workspaceFolder}/.kube/config"
+}
+```
 
 ### Dừng và xóa
 
