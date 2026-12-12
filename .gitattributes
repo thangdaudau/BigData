@@ -1,0 +1,2 @@
+# Script chạy trên máy Linux (user_data của Terraform) luôn giữ LF, kể cả khi checkout trên Windows
+*.tftpl text eol=lf
