@@ -5,7 +5,7 @@ Thiết kế chi tiết: `notes/summary.md`.
 ## Thư mục
 
 ```
-docker-compose.dev.yml  Hạ tầng dev local: Kafka, Spark, MinIO, MongoDB
+docker-compose.yml      Hạ tầng dev local: Kafka, Spark, MinIO, MongoDB
 docker/spark/           Image Spark 4.2.1 (Kafka connector, S3A), dùng cho cả local và AWS
 src/fraud_lambda/       Package dùng chung, được mount vào container Spark
   config.py             Đọc cấu hình từ biến môi trường
@@ -26,7 +26,7 @@ docs/ notes/ reports/   Học liệu, bản nháp báo cáo, slide
 
 ## Môi trường
 
-- **Local (dev)**: `docker-compose.dev.yml` dựng toàn bộ hạ tầng để test, biến môi trường trong `.env` (mẫu `.env.example`). MinIO đóng vai S3.
+- **Local (dev)**: `docker-compose.yml` dựng toàn bộ hạ tầng để test, biến môi trường trong `.env` (mẫu `.env.example`). MinIO đóng vai S3.
 - **AWS**: cụm k3s trên EC2 (`aws/README.md`), S3 làm Data Lake. Hệ thống triển khai bằng Argo CD từ thư mục `kubernetes/`; quy trình triển khai và CI/CD trong `DEPLOY.md`; biến môi trường nằm trong ConfigMap và Secret của cụm.
 
 Code chỉ đọc địa chỉ và thông tin xác thực từ biến môi trường (nhóm "Kết nối của ứng dụng"). Container Spark trong compose được gán địa chỉ nội bộ (`kafka:9092`, `minio:9000`, `mongo:27017`).
@@ -37,7 +37,7 @@ Code chỉ đọc địa chỉ và thông tin xác thực từ biến môi trư�
 cp .env.example .env                                   # điền mật khẩu và KAFKA_CLUSTER_ID
 export UV_PROJECT_ENVIRONMENT=~/.venvs/bigdata         # venv nằm ngoài ổ D:
 uv sync --all-groups
-docker compose -f docker-compose.dev.yml up -d
+docker compose up -d
 ```
 
 Kiểm tra code: `uv run ruff check .`, `uv run ruff format --check .`, `uv run pyright`, `uv run pytest`.
@@ -61,10 +61,10 @@ Trên Windows các lệnh chạy trong PowerShell, khác Linux/WSL ở mấy đi
   $env:PYTHONUTF8 = 1
   ```
 
-- Biến môi trường đặt riêng cho một lệnh (`REPLAY_ALPHA=1440 docker compose -f docker-compose.dev.yml up -d`) thay bằng `$env:REPLAY_ALPHA = 1440; docker compose -f docker-compose.dev.yml up -d`. Biến này giữ nguyên đến hết phiên PowerShell.
+- Biến môi trường đặt riêng cho một lệnh (`REPLAY_ALPHA=1440 docker compose up -d`) thay bằng `$env:REPLAY_ALPHA = 1440; docker compose up -d`. Biến này giữ nguyên đến hết phiên PowerShell.
 - Lệnh nhiều dòng nối bằng dấu backtick `` ` `` cuối dòng thay cho `\`.
 - Kiểm thử dùng Spark và thử nghiệm integration chỉ chạy trên Linux/WSL (Windows không có `time.tzset`).
-- `kafbat-ui` gắn file `%USERPROFILE%\kui\config.yml`. Chưa có file đó thì bật stack không kèm nó: `docker compose -f docker-compose.dev.yml up -d kafka minio minio-init mongo spark-master spark-worker`.
+- `kafbat-ui` gắn file `%USERPROFILE%\kui\config.yml`. Chưa có file đó thì bật stack không kèm nó: `docker compose up -d kafka minio minio-init mongo spark-master spark-worker`.
 
 ## Chuẩn bị dữ liệu
 
@@ -77,7 +77,7 @@ Mỗi nguồn ra 183 file `day=YYYY-MM-DD/data.parquet` (nén zstd), xếp theo 
 
 ## Chạy hệ thống
 
-Hệ số nén `REPLAY_ALPHA` (mặc định 382, cả lượt 183 ngày mô phỏng chạy ≈ 11 giờ 30 phút) phải giống nhau ở bộ phát lại trên host và ở container Spark (`REPLAY_ALPHA=... docker compose -f docker-compose.dev.yml up -d`).
+Hệ số nén `REPLAY_ALPHA` (mặc định 382, cả lượt 183 ngày mô phỏng chạy ≈ 11 giờ 30 phút) phải giống nhau ở bộ phát lại trên host và ở container Spark (`REPLAY_ALPHA=... docker compose up -d`).
 
 ```bash
 set -a; . ./.env; set +a

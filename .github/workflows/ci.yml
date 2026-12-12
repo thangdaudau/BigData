@@ -31,7 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - run: docker build -f docker/spark/Dockerfile .
-      - run: cp .env.example .env && docker compose -f docker-compose.dev.yml config -q
+      - run: cp .env.example .env && docker compose config -q
 
   # Ra phiên bản khi đẩy tag git vX.Y.Z: đẩy image X.Y.Z lên Docker Hub, rồi ghi X.Y.Z vào newTag
   # của kubernetes/apps/kustomization.yaml trên nhánh chính; Argo CD thấy commit đó và triển khai.

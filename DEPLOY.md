@@ -123,7 +123,7 @@ Từ lúc áp `root.yaml` tới khi đạt hết mất khoảng 10 phút. Sau đ
 |---|---|---|
 | `check` | Mọi push, mọi pull request | `ruff check`, `ruff format --check`, `pyright`, `pytest` |
 | `manifests` | Mọi push, mọi pull request | `python3 kubernetes/check.py`: manifest đúng schema (kubeconform) và theo `.kube-linter.yaml` (kube-linter) |
-| `image` | Mọi push, mọi pull request | Build image từ `docker/spark/Dockerfile`; kiểm tra `docker-compose.dev.yml` hợp lệ |
+| `image` | Mọi push, mọi pull request | Build image từ `docker/spark/Dockerfile`; kiểm tra `docker-compose.yml` hợp lệ |
 | `publish` | Push tag `vX.Y.Z`, sau khi 3 job trên qua | Build image từ commit của tag, đẩy `daudaucsffdd654/fraud-lambda:X.Y.Z` lên Docker Hub, ghi `X.Y.Z` vào `newTag` của `kubernetes/apps/kustomization.yaml` trên nhánh chính và commit |
 
 ### Argo CD (CD)

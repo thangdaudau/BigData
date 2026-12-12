@@ -21,7 +21,7 @@ uv run pytest tests/test_orchestrator.py::test_topic_mark_needs_every_partition 
 
 ## Môi trường
 
-- **Local (chỉ để test)**: `docker-compose.dev.yml` (Kafka KRaft, Spark master + worker, MinIO thay S3, MongoDB). Biến môi trường dev nằm trong `.env` (mẫu `.env.example`), lệnh compose kèm `-f docker-compose.dev.yml`. `./src` được mount vào container Spark tại `/opt/spark/apps/src` (`PYTHONPATH`), nên sửa code không cần build lại image.
+- **Local (chỉ để test)**: `docker-compose.yml` (Kafka KRaft, Spark master + worker, MinIO thay S3, MongoDB). Biến môi trường dev nằm trong `.env` (mẫu `.env.example`). `./src` được mount vào container Spark tại `/opt/spark/apps/src` (`PYTHONPATH`), nên sửa code không cần build lại image.
 - **AWS (chạy thật)**: Terraform trong `aws/`, cụm k3s trên EC2, S3 làm Data Lake; đang dựng, xem `notes/summary.md` mục 5. Manifest Kubernetes trong `kubernetes/` (Strimzi, MongoDB operator, Spark Operator), triển khai bằng Argo CD từ git (`kubernetes/README.md`); `python kubernetes/check.py` kiểm tra manifest (kubeconform + kube-linter). Image chung `docker/spark/Dockerfile` (build từ thư mục gốc) chứa sẵn `src/`, đẩy lên Docker Hub. Trong cụm, bộ điều phối tạo SparkApplication thay cho spark-submit (`orchestrator/sparkapp.py`, bật khi có `SPARK_IMAGE`).
 - Code chỉ đọc địa chỉ và thông tin xác thực từ biến môi trường (`config.py`). Đổi môi trường là đổi file biến, không ghi cứng hostname của compose. `S3_ENDPOINT` và `S3_PATH_STYLE=true` chỉ đặt cho MinIO; trên AWS quyền S3 lấy từ IAM role của EC2.
 

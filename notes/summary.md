@@ -540,7 +540,7 @@ Các chỉ số dưới đây được tính trên tập kiểm tra mỗi lần 
 
 ## 5. Chi tiết triển khai
 
-Hệ thống chạy thật trên AWS: hạ tầng dựng bằng Terraform (`aws/`), các thành phần chạy trên một cụm Kubernetes (`kubernetes/`). Mọi thành phần chỉ đọc địa chỉ và thông tin xác thực từ biến môi trường, nên cùng một mã chạy được trên môi trường thử ở máy cá nhân: Docker Compose (`docker-compose.dev.yml`) gồm Kafka một node, Spark master và worker, MongoDB, và MinIO thay S3.
+Hệ thống chạy thật trên AWS: hạ tầng dựng bằng Terraform (`aws/`), các thành phần chạy trên một cụm Kubernetes (`kubernetes/`). Mọi thành phần chỉ đọc địa chỉ và thông tin xác thực từ biến môi trường, nên cùng một mã chạy được trên môi trường thử ở máy cá nhân: Docker Compose (`docker-compose.yml`) gồm Kafka một node, Spark master và worker, MongoDB, và MinIO thay S3.
 
 ### 5.1 AWS
 
