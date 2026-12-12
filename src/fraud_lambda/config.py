@@ -136,6 +136,19 @@ def spark_session(app: str) -> SparkSession:
         # lỗi): việc ghi tốn một lượt dò import và vài lần gọi sang JVM cho mỗi lệnh, chiếm hơn
         # nửa thời gian một micro-batch của Speed Layer
         .config("spark.python.sql.dataFrameDebugging.enabled", "false")
+        # Ghi Parquet theo cách mặc định của Spark. Có jar spark-hadoop-cloud trong image thì
+        # Spark tự chuyển sang magic committer của S3A, mà committer này không ghi đè được từng
+        # phân vùng (partitionOverwriteMode = dynamic ở trên)
+        .config(
+            "spark.sql.sources.commitProtocolClass",
+            "org.apache.spark.sql.execution.datasources.SQLHadoopMapReduceCommitProtocol",
+        )
+        .config(
+            "spark.sql.parquet.output.committer.class",
+            "org.apache.parquet.hadoop.ParquetOutputCommitter",
+        )
+        .config("spark.hadoop.fs.s3a.committer.name", "file")
+        .config("spark.hadoop.fs.s3a.committer.magic.enabled", "false")
     )
     if LAKE_URI.startswith("s3a://"):
         builder = builder.config(
