@@ -22,12 +22,12 @@ from fraud_lambda import serving
 from fraud_lambda.config import (
     BRONZE,
     BRONZE_LABELS,
-    BRONZE_TRIGGER,
+    BRONZE_MAX_OFFSETS,
+    BRONZE_TRIGGER_SECONDS,
     CHECKPOINTS,
     HEARTBEAT,
     KAFKA_BOOTSTRAP_SERVERS,
     KAFKA_PARTITIONS,
-    MAX_OFFSETS_PER_TRIGGER,
     TOPIC_LABELS,
     TOPICS,
 )
@@ -38,13 +38,13 @@ MARK_PREFIX = "heartbeat_"
 PROGRESS_TIME_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ"
 
 
-def kafka_stream(spark: SparkSession, topics: str) -> DataFrame:
+def kafka_stream(spark: SparkSession, topics: str, max_offsets: int) -> DataFrame:
     return (
         spark.readStream.format("kafka")
         .option("kafka.bootstrap.servers", KAFKA_BOOTSTRAP_SERVERS)
         .option("subscribe", topics)
         .option("startingOffsets", "earliest")
-        .option("maxOffsetsPerTrigger", MAX_OFFSETS_PER_TRIGGER)
+        .option("maxOffsetsPerTrigger", max_offsets)
         .load()
     )
 
@@ -77,7 +77,7 @@ def to_bronze(msgs: DataFrame, topic: str) -> DataFrame:
 
 
 def start_bronze_query(spark: SparkSession, topic: str) -> StreamingQuery:
-    msgs = parse(kafka_stream(spark, topic), topic)
+    msgs = parse(kafka_stream(spark, topic, BRONZE_MAX_OFFSETS), topic)
     beat = _time(HEARTBEAT)
     observed = msgs.observe(
         f"{MARK_PREFIX}{topic}",
@@ -86,13 +86,15 @@ def start_bronze_query(spark: SparkSession, topic: str) -> StreamingQuery:
             for p in range(KAFKA_PARTITIONS)
         ],
     )
+    # Một task ghi cả micro-batch: mỗi ngày có trong micro-batch thành đúng một file
     return (
         to_bronze(observed, topic)
+        .coalesce(1)
         .writeStream.format("parquet")
         .option("path", bronze_path(topic))
         .option("checkpointLocation", f"{CHECKPOINTS}/bronze_{topic}")
         .partitionBy("day")
-        .trigger(processingTime=BRONZE_TRIGGER)
+        .trigger(processingTime=f"{BRONZE_TRIGGER_SECONDS} seconds")
         .queryName(f"bronze_{topic}")
         .start()
     )

@@ -31,6 +31,8 @@ RUN pip install --no-cache-dir -r /tmp/requirements.txt
 # Code của hệ thống; compose gắn ./src đè lên thư mục này để sửa code không phải build lại
 COPY --chown=spark:spark src /opt/spark/apps/src
 ENV PYTHONPATH=/opt/spark/apps/src
+# In log ngay (không gom vào bộ đệm), để `kubectl logs` thấy log khi tiến trình đang chạy
+ENV PYTHONUNBUFFERED=1
 
 USER spark
 WORKDIR /opt/spark/apps

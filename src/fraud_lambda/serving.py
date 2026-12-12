@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 from pymongo import ASCENDING, MongoClient, ReplaceOne
 from pymongo.collection import Collection
 from pymongo.database import Database
+from pymongo.errors import OperationFailure
 
 from fraud_lambda.config import MONGO_DB, MONGO_URI, SCORED_TTL_SECONDS
 
@@ -36,6 +37,8 @@ LATENCY_BUCKET_SECONDS = 0.1
 METRICS_TTL_SECONDS = 30 * 86400
 
 BULK_SIZE = 1000
+# Mã lỗi IndexNotFound của MongoDB
+INDEX_NOT_FOUND = 27
 
 
 @cache
@@ -45,6 +48,20 @@ def db() -> Database[Doc]:
     return client[MONGO_DB]
 
 
+def ensure_ttl_index(coll: Collection[Doc], field: str, seconds: int) -> None:
+    """TTL index trên `field`. Index đã có với TTL khác (TTL của `scored_transactions` đổi theo
+    REPLAY_ALPHA) thì xóa rồi tạo lại."""
+    name = f"{field}_1"
+    current = coll.index_information().get(name)
+    if current is not None and current.get("expireAfterSeconds") != seconds:
+        try:
+            coll.drop_index(name)
+        except OperationFailure as e:
+            if e.code != INDEX_NOT_FOUND:  # tiến trình khác vừa xóa trước
+                raise
+    coll.create_index(field, expireAfterSeconds=seconds)
+
+
 def ensure_indexes() -> None:
     d = db()
     for name in (HOURLY_BATCH, HOURLY_SPEED):
@@ -52,9 +69,9 @@ def ensure_indexes() -> None:
         d[name].create_index("hour")
     d[TERMINAL].create_index("day")
     d[SCORED].create_index("event_time")
-    d[SCORED].create_index("scored_at", expireAfterSeconds=SCORED_TTL_SECONDS)
+    ensure_ttl_index(d[SCORED], "scored_at", SCORED_TTL_SECONDS)
     for name in (STREAM_PROGRESS, SPEED_LATENCY):
-        d[name].create_index("at", expireAfterSeconds=METRICS_TTL_SECONDS)
+        ensure_ttl_index(d[name], "at", METRICS_TTL_SECONDS)
 
 
 def hourly_id(customer_id: str, hour: datetime) -> str:

@@ -30,8 +30,6 @@ configMapGenerator:
       - AWS_REGION=ap-southeast-1
       - S3_PATH_STYLE=false
       - REPLAY_ALPHA=382
-generatorOptions:
-  disableNameSuffixHash: true
 
 # SPARK_IMAGE (image của các SparkApplication do bộ điều phối tạo) chép từ image của bộ điều phối
 replacements:

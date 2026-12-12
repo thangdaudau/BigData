@@ -6,6 +6,7 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
+import pyarrow as pa
 from pymongo import UpdateOne
 from pymongo.errors import BulkWriteError
 from pyspark.ml import PipelineModel
@@ -13,12 +14,21 @@ from pyspark.ml.functions import vector_to_array
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql.streaming.query import StreamingQuery
-from pyspark.sql.types import DateType, DoubleType, LongType, StructField, StructType
+from pyspark.sql.types import (
+    DateType,
+    DoubleType,
+    LongType,
+    StringType,
+    StructField,
+    StructType,
+    TimestampType,
+)
 
 from fraud_lambda import serving
 from fraud_lambda.config import (
     CHECKPOINTS,
     HEARTBEAT,
+    MAX_OFFSETS_PER_TRIGGER,
     SPEED_TRIGGER,
     TOPIC_A,
     TOPIC_B,
@@ -34,7 +44,26 @@ from fraud_lambda.schema import (
     TERMINAL_FEATURES,
 )
 
-PRIOR_SCHEMA = "customer_id string, hour timestamp, nb_tx long, sum_amount double"
+# Một micro-batch chỉ vài nghìn dòng nên xử lý trong một partition: dữ liệu vào và các bảng tra
+# từ Mongo đều gom về một partition, phép nhóm và phép nối khỏi chia lại dữ liệu (shuffle) và
+# khỏi broadcast (mỗi lần broadcast là một job riêng). AQE tắt vì kế hoạch AQE không mang theo
+# thông tin "một partition" sang bước sau. Whole-stage codegen tắt: với vài nghìn dòng, biên
+# dịch mã sinh ra cho từng kế hoạch tốn hơn phần tính toán nó tiết kiệm được.
+SPEED_SQL_CONF = {
+    "spark.sql.adaptive.enabled": "false",
+    "spark.sql.autoBroadcastJoinThreshold": "-1",
+    "spark.sql.shuffle.partitions": "1",
+    "spark.sql.codegen.wholeStage": "false",
+}
+
+PRIOR_SCHEMA = StructType(
+    [
+        StructField("customer_id", StringType()),
+        StructField("hour", TimestampType()),
+        StructField("nb_tx", LongType()),
+        StructField("sum_amount", DoubleType()),
+    ]
+)
 TERMINAL_SCHEMA = StructType(
     [
         StructField("terminal_id", LongType()),
@@ -42,6 +71,16 @@ TERMINAL_SCHEMA = StructType(
         *[StructField(c, DoubleType()) for c in TERMINAL_FEATURES],
     ]
 )
+
+# Kiểu Arrow của các kiểu cột trong hai bảng trên; thời điểm lưu trong Mongo là UTC không kèm
+# múi giờ, Spark hiểu theo múi giờ phiên (UTC)
+ARROW_TYPES: dict[str, pa.DataType] = {
+    "string": pa.string(),
+    "timestamp": pa.timestamp("us"),
+    "bigint": pa.int64(),
+    "double": pa.float64(),
+    "date": pa.date32(),
+}
 
 # Mô hình hiện hành đã nạp: nguồn → (phiên bản, mô hình)
 _models: dict[str, tuple[str, PipelineModel]] = {}
@@ -58,6 +97,14 @@ def current_model(source: str) -> tuple[str, PipelineModel] | None:
     return _models[source]
 
 
+def local_frame(spark: SparkSession, rows: list[dict[str, Any]], schema: StructType) -> DataFrame:
+    """Bảng nhỏ trên driver thành DataFrame một partition. Chuyển qua Arrow để executor đọc ngay
+    trong JVM; bảng tạo từ list Python phải nhờ một tiến trình Python ở executor giải mã."""
+    arrow_schema = pa.schema([(f.name, ARROW_TYPES[f.dataType.simpleString()]) for f in schema])
+    table = pa.Table.from_pylist(rows, schema=arrow_schema)
+    return spark.createDataFrame(table, schema).coalesce(1)
+
+
 def prior_hourly(
     spark: SparkSession, customers: list[str], first_hour: datetime, last_hour: datetime
 ) -> DataFrame:
@@ -66,23 +113,28 @@ def prior_hourly(
     t_batch_end = day_end(serving.get_t_batch())
     lo = first_hour - timedelta(hours=MAX_WINDOW_HOURS)
     d = serving.db()
-    rows: list[tuple[Any, ...]] = []
+    names = PRIOR_SCHEMA.fieldNames()
+    rows: list[dict[str, Any]] = []
     for coll, hours in (
         (serving.HOURLY_BATCH, {"$gte": lo, "$lte": last_hour, "$lt": t_batch_end}),
         (serving.HOURLY_SPEED, {"$gte": max(lo, t_batch_end), "$lte": last_hour}),
     ):
-        for doc in d[coll].find({"customer_id": {"$in": customers}, "hour": hours}):
-            rows.append((doc["customer_id"], doc["hour"], doc["nb_tx"], doc["sum_amount"]))
-    return spark.createDataFrame(rows, PRIOR_SCHEMA)
+        query = {"customer_id": {"$in": customers}, "hour": hours}
+        rows.extend(d[coll].find(query, {n: 1 for n in names} | {"_id": 0}))
+    return local_frame(spark, rows, PRIOR_SCHEMA)
 
 
 def terminal_lookup(spark: SparkSession, keys: list[tuple[int, date]]) -> DataFrame:
     ids = [serving.terminal_id_key(t, datetime(d.year, d.month, d.day)) for t, d in keys]
     rows = [
-        (doc["terminal_id"], doc["day"].date(), *[float(doc[c]) for c in TERMINAL_FEATURES])
+        {
+            "terminal_id": doc["terminal_id"],
+            "day": doc["day"].date(),
+            **{c: float(doc[c]) for c in TERMINAL_FEATURES},
+        }
         for doc in serving.db()[serving.TERMINAL].find({"_id": {"$in": ids}})
     ]
-    return spark.createDataFrame(rows, TERMINAL_SCHEMA)
+    return local_frame(spark, rows, TERMINAL_SCHEMA)
 
 
 def score(feats: DataFrame, source: str) -> tuple[DataFrame, str | None]:
@@ -134,17 +186,18 @@ def process_source(spark: SparkSession, kafka_rows: DataFrame, source: str, batc
     msgs = parse(kafka_rows.where(F.col("topic") == topic), topic)
     msgs = msgs.where(F.col(HEARTBEAT).isNull()).drop("partition")
     tx = normalize(msgs, source).valid.localCheckpoint()
-    bounds = tx.agg(
-        F.min(F.date_trunc("hour", "event_time")), F.max(F.date_trunc("hour", "event_time"))
-    ).first()
-    if bounds is None or bounds[0] is None:
+    # Khách, giờ và (terminal, ngày) có trong micro-batch, lấy về driver trong một lần
+    key_cols = [F.col("customer_id"), F.date_trunc("hour", "event_time").alias("hour")]
+    if source == "A":
+        key_cols += [F.col("terminal_id"), F.to_date("event_time").alias("day")]
+    keys = tx.select(*key_cols).distinct().collect()
+    if not keys:
         return 0
-    customers = [r[0] for r in tx.select("customer_id").distinct().collect()]
-    prior = prior_hourly(spark, customers, bounds[0], bounds[1])
+    hours = [r["hour"] for r in keys]
+    prior = prior_hourly(spark, list({r["customer_id"] for r in keys}), min(hours), max(hours))
     terminal = None
     if source == "A":
-        keys = tx.select("terminal_id", F.to_date("event_time")).distinct().collect()
-        terminal = terminal_lookup(spark, [(r[0], r[1]) for r in keys])
+        terminal = terminal_lookup(spark, list({(r["terminal_id"], r["day"]) for r in keys}))
     scored, version = score(build_features(tx, prior, terminal), source)
     columns = [*SILVER_COLUMNS[source], "kafka_ts", *COMPUTED_FEATURES[source], "risk_score"]
     now = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -160,15 +213,20 @@ def process_source(spark: SparkSession, kafka_rows: DataFrame, source: str, batc
 
 
 def process_batch(kafka_rows: DataFrame, batch_id: int) -> None:
+    # Phiên Spark riêng của truy vấn speed (Spark tạo khi khởi động truy vấn)
     spark = kafka_rows.sparkSession
-    kafka_rows = kafka_rows.select("topic", "value", "timestamp", "partition").localCheckpoint()
+    for key, value in SPEED_SQL_CONF.items():
+        spark.conf.set(key, value)
+    kafka_rows = (
+        kafka_rows.select("topic", "value", "timestamp", "partition").coalesce(1).localCheckpoint()
+    )
     for source in ("A", "B"):
         process_source(spark, kafka_rows, source, batch_id)
 
 
 def start_speed(spark: SparkSession) -> StreamingQuery:
     return (
-        kafka_stream(spark, f"{TOPIC_A},{TOPIC_B}")
+        kafka_stream(spark, f"{TOPIC_A},{TOPIC_B}", MAX_OFFSETS_PER_TRIGGER)
         .writeStream.foreachBatch(process_batch)
         .option("checkpointLocation", f"{CHECKPOINTS}/speed")
         .trigger(processingTime=SPEED_TRIGGER)

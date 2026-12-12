@@ -27,7 +27,7 @@ docs/ notes/ reports/   Học liệu, bản nháp báo cáo, slide
 ## Môi trường
 
 - **Local (dev)**: `docker-compose.dev.yml` dựng toàn bộ hạ tầng để test, biến môi trường trong `.env` (mẫu `.env.example`). MinIO đóng vai S3.
-- **AWS**: cụm k3s trên EC2 (`aws/README.md`), S3 làm Data Lake. Hệ thống triển khai bằng Argo CD từ thư mục `kubernetes/` (`kubernetes/README.md`); biến môi trường nằm trong ConfigMap và Secret của cụm.
+- **AWS**: cụm k3s trên EC2 (`aws/README.md`), S3 làm Data Lake. Hệ thống triển khai bằng Argo CD từ thư mục `kubernetes/`; quy trình triển khai và CI/CD trong `DEPLOY.md`; biến môi trường nằm trong ConfigMap và Secret của cụm.
 
 Code chỉ đọc địa chỉ và thông tin xác thực từ biến môi trường (nhóm "Kết nối của ứng dụng"). Container Spark trong compose được gán địa chỉ nội bộ (`kafka:9092`, `minio:9000`, `mongo:27017`).
 

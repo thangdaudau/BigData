@@ -59,9 +59,14 @@ TRAIN_WINDOW_DAYS = 60
 TOP_K = 100
 
 # --- Thời gian của các truy vấn streaming (thật) ---
-BRONZE_TRIGGER = os.environ.get("BRONZE_TRIGGER", "30 seconds")
+# Bronze ghi mỗi lần ít nhất một giờ mô phỏng và không dưới 30 giây thật; chạy theo thời gian
+# thật (REPLAY_ALPHA = 1) thì mỗi topic có 24 file một ngày
+BRONZE_TRIGGER_SECONDS = float(os.environ.get("BRONZE_TRIGGER_SECONDS", max(30.0, 3600 / ALPHA)))
 SPEED_TRIGGER = os.environ.get("SPEED_TRIGGER", "1 second")
+# Số bản tin Kafka tối đa mỗi micro-batch của Speed Layer (chặn cỡ micro-batch khi đọc bù phần tồn)
 MAX_OFFSETS_PER_TRIGGER = int(os.environ.get("MAX_OFFSETS_PER_TRIGGER", "20000"))
+# Bronze đọc tối đa 2.000 bản tin mỗi giây của chu kỳ ghi, mỗi topic
+BRONZE_MAX_OFFSETS = int(2000 * BRONZE_TRIGGER_SECONDS)
 # Collection scored_transactions giữ ≈ 3 ngày mô phỏng
 SCORED_TTL_SECONDS = int(3 * 86400 / ALPHA)
 
@@ -123,6 +128,10 @@ def spark_session(app: str) -> SparkSession:
         .config("spark.sql.parquet.compression.codec", "snappy")
         .config("spark.sql.sources.partitionOverwriteMode", "dynamic")
         .config("spark.sql.shuffle.partitions", os.environ.get("SPARK_SHUFFLE_PARTITIONS", "8"))
+        # Không ghi vị trí dòng code Python vào mỗi lệnh gọi DataFrame (chỉ để làm đẹp thông báo
+        # lỗi): việc ghi tốn một lượt dò import và vài lần gọi sang JVM cho mỗi lệnh, chiếm hơn
+        # nửa thời gian một micro-batch của Speed Layer
+        .config("spark.python.sql.dataFrameDebugging.enabled", "false")
     )
     if LAKE_URI.startswith("s3a://"):
         builder = builder.config(

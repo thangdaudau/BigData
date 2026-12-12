@@ -25,6 +25,10 @@ spec:
             - configMapRef:
                 name: fraud-config
           env:
+            # Tên ConfigMap cấu hình (kustomize thêm hậu tố băm nội dung), gắn vào các
+            # SparkApplication bộ điều phối tạo
+            - name: CONFIG_MAP
+              value: fraud-config
             - name: MONGO_URI
               valueFrom:
                 secretKeyRef:

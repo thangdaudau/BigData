@@ -234,7 +234,7 @@ Hệ thống thẻ B ─┘                         │                      │
 
 - **Bronze** là nguồn dữ liệu gốc của Batch: chỉ ghi thêm, không sửa; nhãn nằm riêng và được ghép theo `tx_id` khi cần
 - **Silver và gold** là dữ liệu dẫn xuất, luôn tính lại được từ bronze
-- **Ghi bronze**: mỗi topic một truy vấn streaming, checkpoint riêng nên mỗi bản ghi được ghi đúng một lần; trigger ≈ 30 giây thật để tránh nhiều file nhỏ
+- **Ghi bronze**: mỗi topic một truy vấn streaming, checkpoint riêng nên mỗi bản ghi được ghi đúng một lần; mỗi lần ghi gom ≥ 1 giờ mô phỏng (≥ 30 giây thật), mỗi ngày trong micro-batch thành một file
 
 ## Slide 14: Chuẩn hóa về khung chung
 

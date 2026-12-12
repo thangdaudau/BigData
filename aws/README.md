@@ -87,6 +87,7 @@ Mọi tài nguyên nằm ở vùng `ap-southeast-1` (Singapore).
 - Loại máy: `m7i.xlarge` (4 vCPU, 16 GiB RAM)
 - Hệ điều hành: Ubuntu 24.04, AMI mới nhất của Canonical tại lúc tạo máy. Canonical ra AMI mới thì máy đang chạy giữ nguyên.
 - Ổ gốc: gp3, 100 GB [^6]
+- Kiểu thuê: on-demand. Biến `spot_nodes` (mặc định 0) chuyển `spot_nodes` máy đầu tiên, tính từ `control_plane_node`, sang spot: rẻ hơn on-demand khoảng 60%, nhưng AWS có thể thu hồi máy bất cứ lúc nào.
 
 **k3s.** Lần khởi động đầu tiên, mỗi máy chạy script trong `user_data` để cài k3s `v1.34.1+k3s1` [^7]:
 

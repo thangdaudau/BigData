@@ -358,7 +358,7 @@ Toàn bộ lượt chạy kéo dài ≈ 11 giờ 30 phút thật, nên mọi th�
 | gold   | `gold/features/<nguồn>/`           | Mỗi giao dịch một dòng: `tx_id`, `event_time`, `customer_id` và toàn bộ đầu vào của mô hình (mục 2.4); không chứa nhãn | Tác vụ 1              |
 | gold   | `gold/models/<nguồn>/<phiên bản>/` | Mô hình đã huấn luyện                                                                                                  | Tác vụ 2 (mục 3.2)    |
 
-- **Ghi từ Kafka xuống bronze**: ba truy vấn Spark Structured Streaming riêng, mỗi truy vấn đọc một topic và ghi thêm (append) thành file **Parquet** nén **Snappy**. Mỗi truy vấn có checkpoint riêng, nên mỗi bản ghi được ghi đúng một lần kể cả khi truy vấn khởi động lại. Chu kỳ trigger dài hơn Speed Layer (ví dụ 30 giây thật) để tránh nhiều file nhỏ.
+- **Ghi từ Kafka xuống bronze**: ba truy vấn Spark Structured Streaming riêng, mỗi truy vấn đọc một topic và ghi thêm (append) thành file **Parquet** nén **Snappy**. Mỗi truy vấn có checkpoint riêng, nên mỗi bản ghi được ghi đúng một lần kể cả khi truy vấn khởi động lại. Mỗi lần ghi gom ít nhất một giờ mô phỏng và không dưới 30 giây thật, một task ghi cả micro-batch nên mỗi ngày có trong micro-batch thành đúng một file; chạy theo thời gian thật thì mỗi topic có 24 file một ngày.
 
 - **Lưu trữ bất biến**: file ở bronze chỉ ghi thêm, không sửa. Nhãn không được ghi đè vào bản ghi giao dịch mà nằm ở thư mục riêng, và được ghép theo `tx_id` khi cần (mục 3.2).
 
@@ -425,6 +425,8 @@ Toàn bộ lượt chạy kéo dài ≈ 11 giờ 30 phút thật, nên mọi th�
   6. Gom các giao dịch của micro-batch theo (`customer_id`, giờ), rồi với mỗi khóa thực hiện **một** lệnh `$inc` vào `customer_hourly_speed`. Mỗi document lưu `last_batch_id` (mã micro-batch đã cộng gần nhất) và chỉ được cộng khi mã micro-batch hiện tại lớn hơn, nên chạy lại một micro-batch sau sự cố không cộng trùng.
 
   Các micro-batch chạy tuần tự, nên khi micro-batch sau bắt đầu, tổng hợp của micro-batch trước đã nằm sẵn trong `customer_hourly_speed`.
+
+- **Thực thi**: mỗi micro-batch chỉ vài nghìn bản ghi, nên được xử lý trong một partition: phiên Spark của truy vấn tắt AQE, broadcast join và whole-stage codegen, các bảng tra từ Serving Layer chuyển vào Spark qua Arrow. Mọi phiên Spark tắt việc ghi vị trí dòng code Python vào từng lệnh gọi DataFrame (`spark.python.sql.dataFrameDebugging.enabled = false`). Phần lớn thời gian một micro-batch là chi phí cố định (dựng kế hoạch truy vấn, lập lịch job), không phụ thuộc số bản ghi.
 
 - **Không dùng watermark của Spark**: trạng thái theo khách hàng nằm trong MongoDB, Spark không giữ trạng thái nào. Giao dịch đến trễ vẫn được chấm điểm và cộng vào đúng giờ của nó.
 

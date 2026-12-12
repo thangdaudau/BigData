@@ -1,3 +1,15 @@
 images:
   - path: spec/image
     kind: SparkApplication
+
+# Tên ConfigMap mang hậu tố băm nội dung (đổi cấu hình thì đổi tên, Pod dùng nó được dựng lại);
+# kustomize sửa tên theo ở các trường dưới đây
+nameReference:
+  - kind: ConfigMap
+    fieldSpecs:
+      - kind: SparkApplication
+        path: spec/driver/envFrom/configMapRef/name
+      - kind: SparkApplication
+        path: spec/executor/envFrom/configMapRef/name
+      - kind: Deployment
+        path: spec/template/spec/containers/env/value

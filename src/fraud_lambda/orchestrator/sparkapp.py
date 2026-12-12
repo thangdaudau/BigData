@@ -3,6 +3,7 @@ trong cụm Kubernetes). Tên ConfigMap, Secret, ServiceAccount khớp với `ku
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +18,8 @@ PLURAL = "sparkapplications"
 SPARK_VERSION = "4.2.1"
 # Nhãn đánh dấu SparkApplication do bộ điều phối tạo
 LABEL = "fraud-lambda/launched-by"
-CONFIG_MAP = "fraud-config"
+# Tên ConfigMap cấu hình trong cụm (kubernetes/apps/orchestrator.yaml)
+CONFIG_MAP = os.environ.get("CONFIG_MAP", "fraud-config")
 MONGO_SECRET = "fraud-mongo-admin-fraud"
 SPARK_SERVICE_ACCOUNT = "spark-operator-spark"
 NAMESPACE_FILE = Path("/var/run/secrets/kubernetes.io/serviceaccount/namespace")

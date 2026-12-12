@@ -25,7 +25,7 @@ kubernetes/
 │   └── mongodb.yaml              # replica set MongoDB 3 thành viên
 └── apps/                         # ứng dụng, dựng bằng kustomize
     ├── kustomization.yaml        # image, ConfigMap fraud-config, danh sách file
-    ├── kustomizeconfig.yaml      # cho kustomize thay image trong SparkApplication
+    ├── kustomizeconfig.yaml      # cho kustomize thay image và tên ConfigMap trong SparkApplication
     ├── rbac.yaml                 # quyền của bộ điều phối với SparkApplication
     ├── stream.yaml               # Speed Layer (SparkApplication chạy liên tục)
     ├── orchestrator.yaml         # bộ điều phối Batch Layer (Deployment)
@@ -57,7 +57,7 @@ Các Application đồng bộ song song. Tài nguyên tùy biến (vd `Kafka`) �
 
 ## Ứng dụng
 
-Mọi thành phần của ứng dụng dùng chung image `<tài khoản Docker Hub>/fraud-lambda` (Spark 4.2.1, connector Kafka và S3A, code trong `src/`). Kho image trên Docker Hub để công khai, máy trong cụm kéo image không cần đăng nhập.
+Mọi thành phần của ứng dụng dùng chung image `daudaucsffdd654/fraud-lambda` trên Docker Hub (Spark 4.2.1, connector Kafka và S3A, code trong `src/`). Kho image để công khai, máy trong cụm kéo image không cần đăng nhập.
 
 | Thành phần | Tài nguyên | Việc |
 |---|---|---|
@@ -65,7 +65,7 @@ Mọi thành phần của ứng dụng dùng chung image `<tài khoản Docker H
 | Bộ điều phối | Deployment `orchestrator` | Tạo SparkApplication `daily-<ngày>-...` cho từng ngày đã đóng và `train-<ngày>-...` mỗi 7 ngày, theo dõi tới khi xong; Spark Operator xóa mỗi SparkApplication 1 giờ sau khi xong |
 | Dashboard | Deployment + Service `dashboard` | Streamlit đọc MongoDB, cổng 8501 |
 
-Cấu hình chung nằm trong ConfigMap `fraud-config`, sinh từ `apps/kustomization.yaml`: địa chỉ Kafka (`fraud-kafka-kafka-bootstrap:9092`), tên database, bucket, vùng AWS, `REPLAY_ALPHA`, và `SPARK_IMAGE` (image của các SparkApplication do bộ điều phối tạo, kustomize chép từ image của bộ điều phối). `MONGO_URI` lấy từ khóa `connectionString.standard` của Secret `fraud-mongo-admin-fraud`, do operator MongoDB sinh. Quyền đọc ghi S3 đến từ IAM role của máy EC2.
+Cấu hình chung nằm trong ConfigMap `fraud-config-<hậu tố băm>`, sinh từ `apps/kustomization.yaml`. Hậu tố băm theo nội dung: đổi một giá trị thì tên ConfigMap đổi, kustomize sửa mọi chỗ tham chiếu (kể cả biến `CONFIG_MAP` mà bộ điều phối gắn vào SparkApplication nó tạo), nên `stream`, `orchestrator`, `dashboard` được dựng lại với cấu hình mới. ConfigMap gồm: địa chỉ Kafka (`fraud-kafka-kafka-bootstrap:9092`), tên database, bucket, vùng AWS, `REPLAY_ALPHA`, và `SPARK_IMAGE` (image của các SparkApplication do bộ điều phối tạo, kustomize chép từ image của bộ điều phối). `MONGO_URI` lấy từ khóa `connectionString.standard` của Secret `fraud-mongo-admin-fraud`, do operator MongoDB sinh. Quyền đọc ghi S3 đến từ IAM role của máy EC2.
 
 ## Tài nguyên và bố trí
 
@@ -84,71 +84,9 @@ Lúc `daily` và `train` chạy cùng lúc, tổng request là ≈ 13,2 vCPU và
 
 Ba Pod Kafka ưu tiên nằm trên ba máy khác nhau, ba Pod MongoDB cũng vậy, nên một máy hỏng chỉ mất một bản sao. Ổ đĩa của Kafka (50 GiB mỗi node) và MongoDB do provisioner `local-path` của k3s cấp, nằm trên ổ gốc của máy chạy Pod. Mỗi partition Kafka giữ dữ liệu tối đa 7 ngày và 4 GiB.
 
-## Dựng lần đầu
+## Dựng và cập nhật
 
-Cần có: `kubectl` trỏ tới cụm (`kubectl config current-context`), `helm`, repo đã đẩy lên GitHub.
-
-1. Điền các giá trị đánh dấu `ĐIỀN`, rồi commit và push:
-   - `argocd/root.yaml`, `argocd/apps/{kafka,mongodb,fraud}.yaml`: địa chỉ repo GitHub.
-   - `apps/kustomization.yaml`: tên tài khoản Docker Hub, tên bucket (`terraform -chdir=aws output`).
-
-2. Đẩy image phiên bản đầu, tag trùng `newTag` trong `apps/kustomization.yaml`:
-
-   ```bash
-   docker login
-   docker build -f docker/spark/Dockerfile -t <tài khoản Docker Hub>/fraud-lambda:0.1.0 .
-   docker push <tài khoản Docker Hub>/fraud-lambda:0.1.0
-   ```
-
-3. Cài Argo CD:
-
-   ```bash
-   helm install argocd argo-cd --repo https://argoproj.github.io/argo-helm --version 10.20.9 --namespace argocd --create-namespace -f kubernetes/argocd/values.yaml
-   ```
-
-4. Tạo các Secret không nằm trong git. Mật khẩu của user MongoDB `fraud` chỉ gồm chữ và số:
-
-   ```bash
-   kubectl create namespace fraud
-   kubectl create secret generic fraud-user-password -n fraud --from-literal=password=<mật khẩu>
-   ```
-
-   Repo GitHub để riêng tư thì Argo CD cần quyền đọc repo, cấp bằng một fine-grained personal access token chỉ có quyền đọc nội dung repo:
-
-   ```bash
-   kubectl create secret generic fraud-repo -n argocd --from-literal=type=git --from-literal=url=https://github.com/<tài khoản>/<repo>.git --from-literal=username=<tài khoản> --from-literal=password=<token>
-   kubectl label secret fraud-repo -n argocd argocd.argoproj.io/secret-type=repository
-   ```
-
-5. Áp Application gốc; từ đây Argo CD tự dựng phần còn lại:
-
-   ```bash
-   kubectl apply -f kubernetes/argocd/root.yaml
-   kubectl get applications -n argocd
-   ```
-
-   Xong khi cả 7 Application có `SYNC STATUS` là `Synced` và `HEALTH STATUS` là `Healthy`.
-
-6. Kiểm tra trước khi chạy bộ phát lại: ba topic có cột `READY` là `True`, MongoDB ở pha `Running`, SparkApplication `stream` ở trạng thái `RUNNING`:
-
-   ```bash
-   kubectl get kafkatopics -n fraud
-   kubectl get mongodbcommunity -n fraud
-   kubectl get sparkapplications -n fraud
-   ```
-
-## Thay đổi và ra phiên bản
-
-**Đổi cấu hình** (số executor, bộ nhớ, `REPLAY_ALPHA`, ...): sửa file trong `kubernetes/`, commit, push. Argo CD kiểm tra repo mỗi 3 phút và áp thay đổi.
-
-**Ra phiên bản code mới**: gắn tag git dạng `vX.Y.Z` rồi đẩy tag lên GitHub:
-
-```bash
-git tag v0.2.0
-git push origin v0.2.0
-```
-
-Job `publish` trong `.github/workflows/ci.yml` chạy sau khi các job kiểm tra qua: build image từ commit của tag, đẩy `<tài khoản Docker Hub>/fraud-lambda:0.2.0` lên Docker Hub, ghi `0.2.0` vào `newTag` của `apps/kustomization.yaml` trên nhánh chính rồi commit. Argo CD thấy commit đó và cập nhật `stream`, `orchestrator`, `dashboard`; các SparkApplication tạo sau đó dùng image mới. Job cần biến `DOCKERHUB_USERNAME` và secret `DOCKERHUB_TOKEN` (access token tạo trên Docker Hub) trong Settings của repo GitHub.
+Quy trình dựng lần đầu, kiểm tra sau khi dựng, CI/CD và ra phiên bản nằm trong `../DEPLOY.md`.
 
 ## Kiểm tra manifest
 
