@@ -44,7 +44,7 @@ Các thành phần cần hoàn thành:
 
 - **Serving Layer (MongoDB)**: lưu các tổng hợp do Batch và Speed Layer tạo ra, hợp nhất chúng khi tính đặc trưng (mục 3.4), và lưu kết quả chấm điểm cùng thống kê cho Dashboard.
 
-Dữ liệu của đồ án có đủ ba đặc tính: **khối lượng** (≈ 32,7 triệu giao dịch), **tốc độ** (≈ 790 giao dịch/giây, cao điểm ≈ 1.216) và **đa dạng** (hai nguồn khác khung dữ liệu, gồm cả trường số và trường chữ).
+Dữ liệu của đồ án có đủ ba đặc tính: **khối lượng** (≈ 32,7 triệu giao dịch), **tốc độ** (≈ 790 giao dịch/giây, cao điểm ≈ 1.246) và **đa dạng** (hai nguồn khác khung dữ liệu, gồm cả trường số và trường chữ).
 
 ## 2. Nghiệp vụ bài toán và Đặc thù dữ liệu giao dịch
 
@@ -92,11 +92,11 @@ Nguồn A dùng một **bộ mô phỏng giao dịch** có sẵn [2], với các
 
 ```json
 {
-  "TRANSACTION_ID": 1754150,
-  "TX_DATETIME": "2018-09-30 23:56:36",
-  "CUSTOMER_ID": 161,
-  "TERMINAL_ID": 655,
-  "TX_AMOUNT": 54.24
+  "TRANSACTION_ID": 17013507,
+  "TX_DATETIME": "2018-09-23 23:45:52",
+  "CUSTOMER_ID": 20321,
+  "TERMINAL_ID": 41484,
+  "TX_AMOUNT": 52.47
 }
 ```
 
@@ -165,7 +165,7 @@ Bộ gốc không có tọa độ và mã thiết bị, nên các tín hiệu v�
 ```json
 {
   "transaction_id": "TXN_0_0000001",
-  "transaction_datetime": "2018-06-14 19:42:07",
+  "transaction_datetime": "2018-05-20 19:46:06",
   "customer_id": "CUST_A_0016056",
   "transaction_amount": 109.24,
   "merchant_category": "electronics",
@@ -197,9 +197,9 @@ Nhãn của cả hai nguồn đi chung một luồng (topic `fraud_feedbacks`), 
 ```json
 {
   "SOURCE": "A",
-  "TRANSACTION_ID": "1754150",
+  "TRANSACTION_ID": "17013507",
   "TX_FRAUD": 1,
-  "FEEDBACK_DATETIME": "2018-10-07 23:56:36"
+  "FEEDBACK_DATETIME": "2018-09-30 23:45:52"
 }
 ```
 
@@ -233,7 +233,7 @@ Hai nguồn cộng lại ≈ **32,7 triệu giao dịch**.
 
 $$\alpha = \frac{T_{\text{end}} - T_{\text{start}}}{11{,}5\text{ giờ}} \approx 381{,}9$$
 
-làm tròn thành $\alpha = 382$, tức một lượt chạy dài 15.811.200 / 382 ≈ 41.391 giây thật.
+làm tròn thành $\alpha = 382$, tức một lượt chạy dài 15.811.200 / 382 ≈ 41.391 giây thật. $\alpha$ là một cấu hình chung (biến môi trường `REPLAY_ALPHA`) và phải cùng giá trị ở bộ phát lại và mọi job Spark, vì mỗi thành phần tự quy đổi các tham số thời gian thật ở bảng quy đổi bên dưới theo $\alpha$ của nó.
 
 Mỗi sự kiện được gửi vào Kafka tại thời điểm thật:
 
@@ -247,9 +247,9 @@ Tải đầu vào khi đó:
 
 | Nguồn | Trung bình (giao dịch/giây) | Cao điểm (giao dịch/giây)                                                  |
 | ----- | --------------------------- | -------------------------------------------------------------------------- |
-| A     | 17,7 triệu / 41.391 ≈ 428   | ≈ 727 (giờ giao dịch phân phối chuẩn quanh 12h, đỉnh ≈ 1,7 lần trung bình) |
+| A     | 17,7 triệu / 41.391 ≈ 427   | ≈ 756 (giờ đông nhất trong ngày có ≈ 1,77 lần số giao dịch của một giờ trung bình) |
 | B     | 15 triệu / 41.391 ≈ 362     | ≈ 489 (khung 12–18h chứa 33,8% giao dịch, tức ≈ 1,35 lần trung bình)       |
-| Tổng  | ≈ **790**                   | ≈ **1.216**                                                                |
+| Tổng  | ≈ **790**                   | ≈ **1.246**                                                                |
 
 **Quy tắc quy đổi tham số**: vì thời gian mô phỏng được giữ nguyên, mọi logic nghiệp vụ tính trên thời điểm giao dịch không phải co giãn. Chỉ những gì đo bằng thời gian thật mới cần quy đổi qua $\alpha$:
 
@@ -313,23 +313,22 @@ Hệ thống thẻ B ─┘                         │                      │
                                           ▼                      ▼
                           Speed Layer (Structured          3 truy vấn ghi
                           Streaming): chuẩn hóa,                 │
-                          tính đặc trưng, chấm điểm              ▼
-                                          │                S3 (Parquet)
-                                          │                  bronze: bản tin nguyên dạng
-                                          │                  silver: giao dịch đã chuẩn hóa
-                                          │                  gold:   đặc trưng, mô hình
-                                          │                      │          ▲
-                                          │                      ▼          │
-                                          ▼                Batch Layer (Spark, MLlib):
-                              Serving Layer (MongoDB) ◄──  chuẩn hóa, tổng hợp, đặc trưng,
-                                          │                thống kê, mô hình
-                                          ▼
-                                      Dashboard
+                          tính đặc trưng, chấm điểm ◄─┐ mô hình  ▼
+                               │    ▲                 │    S3 (Parquet)
+                               │    │ tra cứu         │      bronze: bản tin nguyên dạng
+                     ghi điểm  │    │                 │      silver: giao dịch đã chuẩn hóa
+                               │    │                 └───── gold:   đặc trưng, mô hình
+                               │    │                            │          ▲
+                               ▼    │                            ▼          │
+                     Serving Layer (MongoDB) ◄──────────── Batch Layer (Spark, MLlib):
+                               │                           chuẩn hóa, tổng hợp, đặc trưng,
+                               ▼                           thống kê, mô hình
+                           Dashboard
 ```
 
-Toàn bộ lượt chạy kéo dài ≈ 11 giờ 30 phút thật, nên mọi thành phần phải tiếp tục được sau sự cố: bộ phát lại lưu vị trí đã phát, các truy vấn streaming dùng checkpoint của Spark, còn batch xử lý theo từng ngày mô phỏng nên chỉ cần chạy lại ngày bị lỗi.
+Toàn bộ lượt chạy kéo dài ≈ 11 giờ 30 phút thật, nên mọi thành phần phải tiếp tục được sau sự cố: bộ phát lại lưu vị trí đã phát, các truy vấn streaming dùng checkpoint của Spark (nơi Spark lưu vị trí đã đọc trên Kafka và các lô đã ghi xong, để khởi động lại thì làm tiếp), còn batch xử lý theo từng ngày mô phỏng nên chỉ cần chạy lại ngày bị lỗi.
 
-**Bộ điều phối**: một script đơn giản chạy vòng lặp, đọc collection `meta` trong MongoDB (nơi lưu trạng thái điều phối, mục 3.4) để biết ngày mô phỏng nào đã đóng (mục 3.1) rồi chạy Tác vụ 1 (batch hàng ngày, mục 3.2) cho ngày đó; các ngày chạy lần lượt, ngày sau chỉ bắt đầu khi ngày trước xong. Từ ngày 27 (ngày mô phỏng thứ 28; trước đó chưa đủ dữ liệu có nhãn), cứ mỗi 7 ngày mô phỏng, sau khi Tác vụ 1 của ngày đó xong, bộ điều phối khởi chạy Tác vụ 2 (huấn luyện lại, mục 3.2); nếu lần trước chưa xong thì đợi lần đó xong, và chỉ chạy lần đến hạn mới nhất. Lần huấn luyện lỗi được chạy lại. `T_batch` và lần huấn luyện gần nhất đã xong được lưu trong `meta`, nên khi khởi động lại, bộ điều phối làm tiếp từ ngày chưa xử lý. Mỗi tác vụ là một ứng dụng Spark riêng (mục 5.2).
+**Bộ điều phối**: một script đơn giản chạy vòng lặp, đọc collection `meta` trong MongoDB (nơi lưu trạng thái điều phối, mục 3.4) để biết ngày mô phỏng nào đã đóng (mục 3.1) rồi chạy Tác vụ 1 (batch hàng ngày, mục 3.2) cho ngày đó; các ngày chạy lần lượt, ngày sau chỉ bắt đầu khi ngày trước xong. Từ ngày 27 (ngày mô phỏng thứ 28; trước đó chưa đủ dữ liệu có nhãn), cứ mỗi 7 ngày mô phỏng, sau khi Tác vụ 1 của ngày đó xong, bộ điều phối khởi chạy Tác vụ 2 (huấn luyện lại, mục 3.2); nếu lần trước chưa xong thì đợi lần đó xong, và chỉ chạy lần đến hạn mới nhất. Lần huấn luyện lỗi được chạy lại. `T_batch` (ngày mới nhất batch đã xử lý xong) và lần huấn luyện gần nhất đã xong được lưu trong `meta`, nên khi khởi động lại, bộ điều phối làm tiếp từ ngày chưa xử lý. Mỗi tác vụ là một ứng dụng Spark riêng (mục 5.2).
 
 **Giai đoạn khởi động**: hệ thống bắt đầu với Data Lake và MongoDB rỗng, không nạp sẵn lịch sử. Mô hình đầu tiên chỉ có khi đủ dữ liệu có nhãn cho cách chia train/test ở mục 3.2, tức sau khi ngày 27 đóng (≈ 1,8 giờ thật). Trước đó Speed Layer vẫn tính đặc trưng và cập nhật tổng hợp nhưng chưa chấm điểm. Các mô hình đầu tiên yếu hơn, vì trong khoảng 37 ngày đầu cửa sổ 30 ngày của khách và cửa sổ terminal chưa đủ dữ liệu.
 
@@ -339,9 +338,9 @@ Toàn bộ lượt chạy kéo dài ≈ 11 giờ 30 phút thật, nên mọi th�
 
 - **Vai trò**: cổng tiếp nhận duy nhất cho ba luồng sự kiện: `tx_a`, `tx_b` (giao dịch của từng hệ thống thẻ, giữ nguyên định dạng nguồn) và `fraud_feedbacks` (nhãn).
 
-- **Phân vùng**: mỗi topic có 3 partition. Hai topic giao dịch dùng mã khách làm message key, nên giao dịch của cùng một khách luôn vào cùng một partition theo đúng thứ tự gửi, và tải chia đều giữa các partition. Topic `fraud_feedbacks` dùng cặp (`SOURCE`, `TRANSACTION_ID`) làm key.
+- **Phân vùng**: mỗi topic chia thành 3 partition, mỗi partition là một dãy bản ghi ghi thêm riêng, giữ đúng thứ tự gửi. Hai topic giao dịch dùng mã khách làm message key, nên giao dịch của cùng một khách luôn vào cùng một partition theo đúng thứ tự gửi, và tải chia đều giữa các partition. Topic `fraud_feedbacks` dùng cặp (`SOURCE`, `TRANSACTION_ID`) làm key.
 
-- **Bộ đệm**: khi Spark xử lý chậm hơn tốc độ đầu vào (ví dụ lúc cao điểm), sự kiện tích lại trên đĩa của Kafka. Spark giới hạn số bản ghi đọc mỗi micro-batch bằng `maxOffsetsPerTrigger`: Speed Layer tối đa 20.000 bản tin, mỗi truy vấn ghi bronze tối đa 2.000 bản tin cho mỗi giây của chu kỳ ghi. Mỗi partition giữ dữ liệu tối đa 7 ngày thật và 4 GiB, dài hơn toàn bộ lượt chạy (một lượt đầy đủ ghi ≈ 3,4 GB vào mỗi partition của `tx_b`, topic lớn nhất).
+- **Bộ đệm**: khi Spark xử lý chậm hơn tốc độ đầu vào (ví dụ lúc cao điểm), sự kiện tích lại trên đĩa của Kafka. Spark đọc Kafka theo micro-batch (mỗi chu kỳ đọc phần bản ghi mới rồi xử lý như một lô) và giới hạn số bản ghi đọc mỗi micro-batch bằng `maxOffsetsPerTrigger`: Speed Layer tối đa 20.000 bản tin, mỗi truy vấn ghi bronze tối đa 2.000 bản tin cho mỗi giây của chu kỳ ghi. Mỗi partition giữ dữ liệu tối đa 7 ngày thật và 4 GiB, dài hơn toàn bộ lượt chạy (một lượt đầy đủ ghi ≈ 3,4 GB vào mỗi partition của `tx_b`, topic lớn nhất).
 
 #### b. Data Lake trên S3
 
@@ -366,10 +365,10 @@ Toàn bộ lượt chạy kéo dài ≈ 11 giờ 30 phút thật, nên mọi th�
 
 | Trường                          | Nguồn | Ý nghĩa                                                                                     |
 | ------------------------------- | ----- | ------------------------------------------------------------------------------------------- |
-| `tx_id`                         | A, B  | Mã giao dịch, có tiền tố nguồn (`A:1754150`, `B:TXN_0_0000001`)                             |
+| `tx_id`                         | A, B  | Mã giao dịch, có tiền tố nguồn (`A:17013507`, `B:TXN_0_0000001`)                            |
 | `source`                        | A, B  | `A` hoặc `B`                                                                                |
 | `event_time`                    | A, B  | Thời điểm giao dịch, kiểu timestamp                                                         |
-| `customer_id`                   | A, B  | Mã khách, có tiền tố nguồn (`A:161`, `B:CUST_A_0016056`)                                    |
+| `customer_id`                   | A, B  | Mã khách, có tiền tố nguồn (`A:20321`, `B:CUST_A_0016056`)                                  |
 | `amount`                        | A, B  | Số tiền giao dịch                                                                           |
 | `terminal_id`                   | A     | Mã terminal                                                                                 |
 | 14 thuộc tính riêng của nguồn B | B     | Giữ nguyên tên (mục 2.2); cùng với `amount` là 15 trường đầu vào của mô hình nguồn B (mục 2.4) |
@@ -380,7 +379,7 @@ Toàn bộ lượt chạy kéo dài ≈ 11 giờ 30 phút thật, nên mọi th�
 | ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | Tên và kiểu trường khác nhau (`TX_AMOUNT` và `transaction_amount`; mã dạng số nguyên và dạng chuỗi; thời gian dạng chuỗi) | Ánh xạ về tên và kiểu của khung chung                                                                            |
 | Mã giao dịch và mã khách của hai nguồn có thể trùng nhau                                                                  | Thêm tiền tố nguồn vào mã                                                                                        |
-| Bản ghi thiếu mã, thiếu thời gian, số tiền $\le 0$, hoặc thời gian nằm ngoài khoảng chạy                                  | Đưa vào `silver/quarantine/<nguồn>/`, đếm vào `daily_metrics` (mục 3.4)                                          |
+| Bản ghi thiếu mã; thời gian thiếu hoặc sai định dạng; số tiền thiếu hoặc $\le 0$; thời gian nằm ngoài khoảng chạy         | Đưa vào `silver/quarantine/<nguồn>/`, đếm vào `daily_metrics` (mục 3.4)                                          |
 | Bản ghi bị gửi lặp                                                                                                        | Giữ một bản cho mỗi `tx_id`                                                                                      |
 | Nguồn A có terminal, nguồn B không; nguồn B có thêm 14 thuộc tính riêng                                                   | Đặc trưng terminal chỉ tính cho nguồn A; thuộc tính riêng của nguồn B đi thẳng vào mô hình của nguồn B (mục 2.4) |
 | Tỷ lệ gian lận và tập đầu vào khác nhau                                                                                   | Mỗi nguồn một mô hình, đánh giá riêng (mục 4.1)                                                                  |
@@ -401,7 +400,7 @@ Toàn bộ lượt chạy kéo dài ≈ 11 giờ 30 phút thật, nên mọi th�
   4. **Tính và lưu đặc trưng của ngày $D$** (cả hai nguồn): tính đặc trưng cho các giao dịch của ngày $D$ bằng module dùng chung; trong chính giờ của giao dịch, chỉ tính các giao dịch không muộn hơn nó (đúng cửa sổ ở mục 2.4). Kết quả ghi vào `gold/features/<nguồn>/day=D` (ghi đè đúng phân vùng này, nên chạy lại không bị trùng). Bảng này là đầu vào của Tác vụ 2.
   5. **Kiểm tra nhất quán đặc trưng**: so các đặc trưng vừa tính với đặc trưng Speed Layer đã lưu trong `scored_transactions`, rồi ghi tỷ lệ giao dịch bị lệch vào `daily_metrics` (mục 4.2).
   6. **Thống kê ngày $D$**: đếm số giao dịch và cộng số tiền theo nguồn; với nguồn B thêm theo ngành hàng (`merchant_category`), kênh thanh toán (`card_present_cnp`) và kết quả xác thực (`three_ds_auth_result`). Ghi vào collection `daily_stats`. Nhãn của ngày $D - 7$ lúc này đã đủ, nên bổ sung số giao dịch gian lận của ngày $D - 7$ theo cùng các chiều.
-  7. Cập nhật `T_batch` (ngày mới nhất batch đã xử lý xong) và dọn dữ liệu cũ theo đúng thứ tự ở mục 3.4.
+  7. Đặt `T_batch = D` và dọn dữ liệu cũ theo đúng thứ tự ở mục 3.4.
 
 - **Tác vụ 2, chạy mỗi 7 ngày mô phỏng kể từ ngày 27**, chạy song song và không chặn Tác vụ 1. Không đặt hạn: lần nào chạy lâu thì cứ chạy tiếp, xong thì xuất bản mô hình, lần kế tiếp bắt đầu ngay sau đó. Các bước sau làm cho từng nguồn:
 
@@ -426,11 +425,11 @@ Toàn bộ lượt chạy kéo dài ≈ 11 giờ 30 phút thật, nên mọi th�
 
   Các micro-batch chạy tuần tự, nên khi micro-batch sau bắt đầu, tổng hợp của micro-batch trước đã nằm sẵn trong `customer_hourly_speed`.
 
-- **Thực thi**: mỗi micro-batch chỉ vài nghìn bản ghi, nên được xử lý trong một partition: phiên Spark của truy vấn tắt AQE, broadcast join và whole-stage codegen, các bảng tra từ Serving Layer chuyển vào Spark qua Arrow. Hai nguồn A và B của cùng micro-batch được xử lý song song trên hai luồng của driver, vì phần lớn thời gian mỗi nguồn là chờ JVM (tối ưu kế hoạch, chạy job) và chờ MongoDB. Mọi phiên Spark tắt việc ghi vị trí dòng code Python vào từng lệnh gọi DataFrame (`spark.python.sql.dataFrameDebugging.enabled = false`). Checkpoint streaming trên S3 ghi thẳng file đích (`AbortableStreamBasedCheckpointFileManager`) thay vì ghi file tạm rồi đổi tên, vì đổi tên trên S3 là chép lại cả file. Phần lớn thời gian một micro-batch là chi phí cố định (dựng kế hoạch truy vấn, lập lịch job), không phụ thuộc số bản ghi.
+- **Thực thi**: mỗi micro-batch chỉ vài nghìn bản ghi, nên được xử lý trong một partition của Spark (một phần dữ liệu do một task xử lý). Phiên Spark của truy vấn tắt ba cơ chế chỉ có lợi với dữ liệu lớn: AQE (Adaptive Query Execution, đổi kế hoạch truy vấn giữa chừng theo kích thước dữ liệu thật), broadcast join (gửi bảng nhỏ tới mọi executor bằng một job riêng) và whole-stage codegen (sinh và biên dịch mã Java cho từng kế hoạch). Các bảng tra từ Serving Layer chuyển vào Spark ở định dạng cột Apache Arrow, để JVM đọc thẳng mà không cần tiến trình Python ở executor giải mã. Hai nguồn A và B của cùng micro-batch được xử lý song song trên hai luồng của driver, vì phần lớn thời gian mỗi nguồn là chờ JVM (tối ưu kế hoạch, chạy job) và chờ MongoDB. Mọi phiên Spark tắt việc ghi vị trí dòng code Python vào từng lệnh gọi DataFrame (`spark.python.sql.dataFrameDebugging.enabled = false`). Checkpoint streaming trên S3 ghi thẳng file đích (`AbortableStreamBasedCheckpointFileManager`) thay vì ghi file tạm rồi đổi tên, vì đổi tên trên S3 là chép lại cả file. Phần lớn thời gian một micro-batch là chi phí cố định (dựng kế hoạch truy vấn, lập lịch job), không phụ thuộc số bản ghi.
 
 - **Không dùng watermark của Spark**: trạng thái theo khách hàng nằm trong MongoDB, Spark không giữ trạng thái nào. Giao dịch đến trễ vẫn được chấm điểm và cộng vào đúng giờ của nó.
 
-- **Độ trễ mục tiêu**: 1–2 giây từ Kafka đến lúc có điểm, đo theo mục 4.2. Lượt đo trên cụm AWS (phát lại 2 ngày ở $\alpha = 382$, có mô hình, 357.181 giao dịch): p50/p95/p99 = 1,3 / 1,9 / 4,5 giây, micro-batch trung vị 1,19 giây; bỏ 90 giây khởi động đầu thì p99 = 2,0 giây.
+- **Độ trễ mục tiêu**: 1–2 giây từ Kafka đến lúc có điểm, đo theo mục 4.2. Lượt đo trên cụm AWS (code ở commit `3d80254`, phát lại 2 ngày ở $\alpha = 382$, có mô hình, 357.181 giao dịch): p50/p95/p99 = 1,3 / 1,9 / 4,5 giây, micro-batch trung vị 1,19 giây; bỏ 90 giây khởi động đầu thì p99 = 2,0 giây.
 
 ### 3.4. Serving Layer (MongoDB)
 
@@ -445,7 +444,7 @@ Toàn bộ lượt chạy kéo dài ≈ 11 giờ 30 phút thật, nên mọi th�
 | `terminal_features`     | Batch                     | (`terminal_id`, ngày)                                                                    | 6 biến terminal (nguồn A)                                                                                                                                                           | Xóa các ngày đã qua                                                         |
 | `scored_transactions`   | Speed                     | `tx_id` (thêm index phụ trên `event_time` để batch đọc theo ngày)                        | Các trường silver của nguồn tương ứng (mục 3.1), đặc trưng đã tính, `risk_score`, phiên bản mô hình, thời điểm vào Kafka (`kafka_ts`), thời điểm chấm điểm (`scored_at`)            | TTL Index trên `scored_at`, `expireAfterSeconds = 678` (≈ 3 ngày mô phỏng) |
 | `daily_metrics`         | Batch                     | (ngày, nguồn)                                                                            | Số bản ghi ở bronze, silver, quarantine và số bản ghi lặp bị loại; tỷ lệ lệch đặc trưng giữa Speed và Batch cùng số giao dịch được so; thời gian chạy Tác vụ 1                      | Giữ toàn bộ                                                                 |
-| `daily_stats`           | Batch                     | (ngày, nguồn, chiều, giá trị), ví dụ (2018-06-14, B, `merchant_category`, `electronics`) | Số giao dịch, tổng số tiền, số giao dịch gian lận (bổ sung sau 7 ngày)                                                                                                              | Giữ toàn bộ                                                                 |
+| `daily_stats`           | Batch                     | (ngày, nguồn, chiều, giá trị), ví dụ (2018-05-20, B, `merchant_category`, `electronics`) | Số giao dịch, tổng số tiền, số giao dịch gian lận (bổ sung sau 7 ngày)                                                                                                              | Giữ toàn bộ                                                                 |
 | `stream_progress`       | Truy vấn streaming        | (tên truy vấn, số micro-batch)                                                           | Tiến trình từng micro-batch: số bản ghi, Input Rate, Processing Rate, consumer lag (mục 4.2)                                                                                         | TTL Index trên thời điểm ghi, 30 ngày thật                                  |
 | `speed_latency`         | Speed                     | (số micro-batch, nguồn)                                                                  | Số giao dịch theo từng ô độ trễ đầu-cuối (mục 4.2)                                                                                                                                  | TTL Index trên thời điểm ghi, 30 ngày thật                                  |
 | `meta`                  | Batch, truy vấn ghi bronze, bộ điều phối | —                                                                         | `T_batch` (ngày mới nhất batch đã xử lý), mốc thời gian mô phỏng đã ghi xuống bronze của từng partition, lần huấn luyện gần nhất đã xong, phiên bản mô hình hiện hành của từng nguồn, kết quả đánh giá của từng phiên bản | —                                              |
@@ -458,9 +457,10 @@ Toàn bộ lượt chạy kéo dài ≈ 11 giờ 30 phút thật, nên mọi th�
 
 | `customer_id` | giờ | `nb_tx` | `sum_amount` |
 |---|---|---|---|
-| A:161 | 2018-09-29 11h | 1 | 40,00 |
-| A:161 | 2018-09-29 14h | 2 | 110,00 |
-| A:161 | 2018-09-30 12h | 1 | 54,24 |
+| A:20321 | 2018-09-23 04h | 1 | 30,73 |
+| A:20321 | 2018-09-23 13h | 1 | 81,77 |
+| A:20321 | 2018-09-23 15h | 1 | 45,30 |
+| A:20321 | 2018-09-23 23h | 1 | 52,47 |
 
   Để tính đặc trưng $n$ ngày, lấy các document của khách trong cửa sổ (mục 2.4) rồi cộng lại: `NB_TX` là tổng `nb_tx`, `AVG_AMOUNT` là tổng `sum_amount` chia tổng `nb_tx` (lưu tổng thay vì trung bình vì trung bình không cộng được). Khách của nguồn A có khoảng 2 giao dịch mỗi ngày (khách của nguồn B ít hơn nhiều), nên cửa sổ 30 ngày có tối đa khoảng 60 document khác rỗng.
 
@@ -511,7 +511,7 @@ Các chỉ số dưới đây được tính trên tập kiểm tra mỗi lần 
 
 - **Định nghĩa**: so sánh tốc độ đọc từ Kafka (**Input Rate**, giao dịch/giây) với tốc độ xử lý của Speed Layer (**Processing Rate**), lấy từ thông tin tiến trình của mỗi micro-batch (`inputRowsPerSecond`, `processedRowsPerSecond`). Consumer lag là số bản ghi đã vào Kafka mà truy vấn chưa đọc, lấy từ chỉ số `maxOffsetsBehindLatest` của nguồn Kafka (lớn nhất qua các partition).
 - **Cách đo**: sau mỗi micro-batch, mỗi truy vấn streaming ghi một document vào collection `stream_progress` (tên truy vấn, số micro-batch, thời điểm, số bản ghi, hai tốc độ trên, consumer lag).
-- **Tải dự kiến**: ≈ 790 giao dịch/giây trung bình, ≈ 1.216 giao dịch/giây lúc cao điểm, tính cả hai nguồn (mục 2.3).
+- **Tải dự kiến**: ≈ 790 giao dịch/giây trung bình, ≈ 1.246 giao dịch/giây lúc cao điểm, tính cả hai nguồn (mục 2.3).
 - **Tiêu chí đạt**: trung bình qua cả lượt chạy, Processing Rate ≥ Input Rate. Lúc cao điểm, độ trễ tiêu thụ trên Kafka (consumer lag) có thể tăng nhưng phải giảm về gần 0 sau cao điểm, và không mất bản ghi nào.
 
 #### b. Độ trễ đầu-cuối (End-to-End Latency)
@@ -525,7 +525,7 @@ Các chỉ số dưới đây được tính trên tập kiểm tra mỗi lần 
 #### c. Thời gian chạy của Batch Layer
 
 - **Định nghĩa**: thời gian thật của mỗi lần chạy Tác vụ 1 và Tác vụ 2 (mục 3.2).
-- **Cách đo**: Tác vụ 1 ghi thời gian chạy vào `daily_metrics`, Tác vụ 2 ghi vào kết quả đánh giá của phiên bản mô hình trong `meta`, cùng số dòng của tập huấn luyện.
+- **Cách đo**: Tác vụ 1 ghi vào document của từng nguồn trong `daily_metrics` thời gian từ lúc bắt đầu tác vụ tới lúc xong nguồn đó; nguồn B xử lý sau nên document của nó gần bằng cả tác vụ, chỉ thiếu bước dọn dẹp. Tác vụ 2 ghi thời gian chạy vào kết quả đánh giá của phiên bản mô hình trong `meta`, cùng số dòng của tập huấn luyện.
 - **Tiêu chí đạt**: Tác vụ 1 xong trong dưới ≈ 3,3 phút thật (trước khi ngày $D + 2$ bắt đầu, mục 3.2); Tác vụ 2 không đặt hạn, chỉ ghi lại thời gian chạy theo kích thước tập huấn luyện.
 
 #### d. Độ nhất quán đặc trưng giữa Speed và Batch
