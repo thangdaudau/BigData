@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
-from typing import Any
+from typing import Any, cast
 
 import pyarrow as pa
 from pymongo import UpdateOne
 from pymongo.errors import BulkWriteError
+from pyspark import util as pyspark_util
 from pyspark.ml import PipelineModel
 from pyspark.ml.functions import vector_to_array
 from pyspark.sql import DataFrame, SparkSession
@@ -84,6 +87,16 @@ ARROW_TYPES: dict[str, pa.DataType] = {
 
 # Mô hình hiện hành đã nạp: nguồn → (phiên bản, mô hình)
 _models: dict[str, tuple[str, PipelineModel]] = {}
+# Hai nguồn của một micro-batch xử lý song song: phần lớn thời gian mỗi nguồn là chờ JVM (tối
+# ưu kế hoạch, chạy job) và chờ Mongo, lúc đó luồng Python nhả GIL
+_pool = ThreadPoolExecutor(max_workers=2)
+
+
+def inherit_job_properties(f: Callable[[str], int]) -> Callable[[str], int]:
+    """Hàm chạy ở luồng khác mang theo thuộc tính job của luồng gọi (nhóm job, mô tả của
+    micro-batch). PySpark không khai báo đủ kiểu của inheritable_thread_target."""
+    wrapped: Callable[[str], int] = cast(Any, pyspark_util).inheritable_thread_target(f)
+    return wrapped
 
 
 def current_model(source: str) -> tuple[str, PipelineModel] | None:
@@ -226,8 +239,12 @@ def process_batch(kafka_rows: DataFrame, batch_id: int) -> None:
         spark.conf.set(key, value)
     # persist (không localCheckpoint): dữ liệu tính ở job đầu tiên cần nó, không tốn một job riêng
     kafka_rows = kafka_rows.select("topic", "value", "timestamp", "partition").coalesce(1).persist()
-    for source in ("A", "B"):
-        process_source(spark, kafka_rows, source, batch_id)
+
+    @inherit_job_properties
+    def run(source: str) -> int:
+        return process_source(spark, kafka_rows, source, batch_id)
+
+    list(_pool.map(run, ("A", "B")))
     kafka_rows.unpersist()
 
 
