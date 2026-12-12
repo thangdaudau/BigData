@@ -1,6 +1,8 @@
 # Bí mật
 .env*
 !.env.example
+# kubeconfig của cụm AWS (quyền quản trị cụm)
+.kube/
 
 # Python
 .venv

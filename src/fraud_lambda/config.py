@@ -137,6 +137,12 @@ def spark_session(app: str) -> SparkSession:
         builder = builder.config(
             "spark.hadoop.fs.s3a.path.style.access", os.environ.get("S3_PATH_STYLE", "false")
         )
+        # Checkpoint streaming ghi thẳng file đích; cách mặc định ghi file tạm rồi đổi tên, mà
+        # đổi tên trên S3 là chép lại, tốn khoảng 350 ms mỗi micro-batch
+        builder = builder.config(
+            "spark.sql.streaming.checkpointFileManagerClass",
+            "org.apache.spark.internal.io.cloud.AbortableStreamBasedCheckpointFileManager",
+        )
         if endpoint := os.environ.get("S3_ENDPOINT"):
             builder = builder.config("spark.hadoop.fs.s3a.endpoint", endpoint)
             if endpoint.startswith("http://"):

@@ -126,11 +126,13 @@ Máy cá nhân không có đường mạng vào cụm; Session Manager chuyển 
 aws ssm start-session --region ap-southeast-1 --target <control_plane_node_id> --document-name AWS-StartPortForwardingSession --parameters "portNumber=6443,localPortNumber=6443"
 ```
 
-Kubeconfig của k3s nằm ở `/etc/rancher/k3s/k3s.yaml` trên server, đã trỏ sẵn tới `https://127.0.0.1:6443` [^9]. Lấy nội dung bằng `sudo cat /etc/rancher/k3s/k3s.yaml` trong phiên shell của server, lưu thành một file trên máy cá nhân, ngoài repo (file chứa quyền quản trị cụm). Trong lúc phiên chuyển tiếp cổng còn mở:
+Kubeconfig của k3s nằm ở `/etc/rancher/k3s/k3s.yaml` trên server, đã trỏ sẵn tới `https://127.0.0.1:6443` [^9]. Lấy nội dung bằng `sudo cat /etc/rancher/k3s/k3s.yaml` trong phiên shell của server (`aws ssm start-session --region ap-southeast-1 --target <control_plane_node_id>`), lưu vào `.kube/config` ở thư mục gốc của repo; git bỏ qua thư mục `.kube/` vì file chứa quyền quản trị cụm. Trong lúc phiên chuyển tiếp cổng còn mở, từ thư mục gốc của repo:
 
 ```bash
-kubectl --kubeconfig <đường dẫn tới file vừa lưu> get nodes
+kubectl --kubeconfig .kube/config get nodes
 ```
+
+Đặt biến môi trường `KUBECONFIG` trỏ tới file này thì các lệnh `kubectl`, `helm` không cần `--kubeconfig`.
 
 ### Dừng và xóa
 

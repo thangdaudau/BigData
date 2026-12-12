@@ -426,7 +426,7 @@ Toàn bộ lượt chạy kéo dài ≈ 11 giờ 30 phút thật, nên mọi th�
 
   Các micro-batch chạy tuần tự, nên khi micro-batch sau bắt đầu, tổng hợp của micro-batch trước đã nằm sẵn trong `customer_hourly_speed`.
 
-- **Thực thi**: mỗi micro-batch chỉ vài nghìn bản ghi, nên được xử lý trong một partition: phiên Spark của truy vấn tắt AQE, broadcast join và whole-stage codegen, các bảng tra từ Serving Layer chuyển vào Spark qua Arrow. Mọi phiên Spark tắt việc ghi vị trí dòng code Python vào từng lệnh gọi DataFrame (`spark.python.sql.dataFrameDebugging.enabled = false`). Phần lớn thời gian một micro-batch là chi phí cố định (dựng kế hoạch truy vấn, lập lịch job), không phụ thuộc số bản ghi.
+- **Thực thi**: mỗi micro-batch chỉ vài nghìn bản ghi, nên được xử lý trong một partition: phiên Spark của truy vấn tắt AQE, broadcast join và whole-stage codegen, các bảng tra từ Serving Layer chuyển vào Spark qua Arrow. Mọi phiên Spark tắt việc ghi vị trí dòng code Python vào từng lệnh gọi DataFrame (`spark.python.sql.dataFrameDebugging.enabled = false`). Checkpoint streaming trên S3 ghi thẳng file đích (`AbortableStreamBasedCheckpointFileManager`) thay vì ghi file tạm rồi đổi tên, vì đổi tên trên S3 là chép lại cả file. Phần lớn thời gian một micro-batch là chi phí cố định (dựng kế hoạch truy vấn, lập lịch job), không phụ thuộc số bản ghi.
 
 - **Không dùng watermark của Spark**: trạng thái theo khách hàng nằm trong MongoDB, Spark không giữ trạng thái nào. Giao dịch đến trễ vẫn được chấm điểm và cộng vào đúng giờ của nó.
 

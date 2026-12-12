@@ -54,7 +54,7 @@ terraform -chdir=aws output
 
 Terraform tạo 4 máy EC2 cài sẵn k3s, IAM role cho máy, security group và bucket S3 (chi tiết trong `aws/README.md`). Khi hạn mức on-demand chưa đủ 16 vCPU, thuê một phần máy theo giá spot bằng biến `spot_nodes`, vd `terraform -chdir=aws apply -var spot_nodes=2` (2 máy spot, 2 máy on-demand).
 
-k3s sẵn sàng vài phút sau khi máy bật. Mở đường tới API của cụm (để chạy trong một terminal riêng suốt buổi làm việc) và lấy kubeconfig theo `aws/README.md` mục "Dùng kubectl từ máy cá nhân", rồi:
+k3s sẵn sàng vài phút sau khi máy bật. Mở đường tới API của cụm (để chạy trong một terminal riêng suốt buổi làm việc) và lấy kubeconfig về `.kube/config` theo `aws/README.md` mục "Dùng kubectl từ máy cá nhân". Các lệnh `kubectl`, `helm` trong tài liệu này giả định biến `KUBECONFIG` trỏ tới file đó:
 
 ```bash
 kubectl get nodes
