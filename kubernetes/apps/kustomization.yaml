@@ -19,7 +19,7 @@ configurations:
 images:
   - name: fraud-lambda
     newName: daudaucsffdd654/fraud-lambda
-    newTag: "0.1.0"
+    newTag: "0.2.0"
 
 configMapGenerator:
   - name: fraud-config
