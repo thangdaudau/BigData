@@ -142,6 +142,10 @@ resource "aws_instance" "control_plane_node" {
     #!/bin/bash
     curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION=v1.34.1+k3s1 K3S_TOKEN=${random_password.k3s_token.result} sh -s - server
   EOF
+
+  tags = {
+    Name = "control plane"
+  }
 }
 
 resource "aws_instance" "worker_nodes" {
