@@ -185,7 +185,14 @@ def process_source(spark: SparkSession, kafka_rows: DataFrame, source: str, batc
     topic = TX_TOPIC[source]
     msgs = parse(kafka_rows.where(F.col("topic") == topic), topic)
     msgs = msgs.where(F.col(HEARTBEAT).isNull()).drop("partition")
-    tx = normalize(msgs, source).valid.localCheckpoint()
+    tx = normalize(msgs, source).valid.persist()
+    try:
+        return score_source(spark, tx, source, batch_id)
+    finally:
+        tx.unpersist()
+
+
+def score_source(spark: SparkSession, tx: DataFrame, source: str, batch_id: int) -> int:
     # Khách, giờ và (terminal, ngày) có trong micro-batch, lấy về driver trong một lần
     key_cols = [F.col("customer_id"), F.date_trunc("hour", "event_time").alias("hour")]
     if source == "A":
@@ -217,11 +224,11 @@ def process_batch(kafka_rows: DataFrame, batch_id: int) -> None:
     spark = kafka_rows.sparkSession
     for key, value in SPEED_SQL_CONF.items():
         spark.conf.set(key, value)
-    kafka_rows = (
-        kafka_rows.select("topic", "value", "timestamp", "partition").coalesce(1).localCheckpoint()
-    )
+    # persist (không localCheckpoint): dữ liệu tính ở job đầu tiên cần nó, không tốn một job riêng
+    kafka_rows = kafka_rows.select("topic", "value", "timestamp", "partition").coalesce(1).persist()
     for source in ("A", "B"):
         process_source(spark, kafka_rows, source, batch_id)
+    kafka_rows.unpersist()
 
 
 def start_speed(spark: SparkSession) -> StreamingQuery:
