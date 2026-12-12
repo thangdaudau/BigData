@@ -24,3 +24,7 @@ output "s3_bucket" {
   description = "s3 bucket"
   value       = aws_s3_bucket.lake_bucket.bucket
 }
+output "replay_nodes_id" {
+  description = "id máy phát theo nguồn"
+  value       = { for source, node in aws_instance.replay_nodes : source => node.id }
+}

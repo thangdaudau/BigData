@@ -1,0 +1,43 @@
+#!/bin/bash
+# Máy phát nguồn ${source}: cài bộ phát lại từ repo, rồi chạy nó dưới systemd.
+# Terraform điền các giá trị trong $${...} (main.tf, aws_instance.replay_nodes).
+set -euxo pipefail
+export HOME=/root
+
+# Code và môi trường Python (uv tự tải Python 3.10)
+curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh
+git clone --depth 1 --branch ${git_ref} https://github.com/thangdaudau/BigData.git /opt/fraud
+cd /opt/fraud
+UV_PYTHON_INSTALL_DIR=/opt/uv-python uv sync --frozen --no-dev
+
+snap install aws-cli --classic
+
+cat > /etc/fraud-replay.env <<EOF
+AWS_REGION=${region}
+KAFKA_BOOTSTRAP_SERVERS=${bootstrap}
+REPLAY_ALPHA=${alpha}
+PYTHONUNBUFFERED=1
+EOF
+
+# Mỗi lần khởi động: kéo dữ liệu nguồn ${source} từ S3 (chỉ phần còn thiếu), rồi phát tiếp từ file
+# tiến độ. Kafka chưa sẵn sàng hay dữ liệu chưa có thì lỗi, systemd chạy lại sau 10 giây.
+cat > /etc/systemd/system/fraud-replay.service <<EOF
+[Unit]
+Description=Bộ phát lại nguồn ${source}
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+EnvironmentFile=/etc/fraud-replay.env
+WorkingDirectory=/opt/fraud
+StateDirectory=fraud-replay
+ExecStartPre=/snap/bin/aws s3 sync --only-show-errors s3://${bucket}/replay-input/${source}/ /opt/fraud/data/prepared/${source}/
+ExecStart=/opt/fraud/.venv/bin/python -m fraud_lambda.replay.producer --source ${source} --prepared /opt/fraud/data/prepared --days ${days} --sample ${sample} --state /var/lib/fraud-replay/state.json
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable --now fraud-replay.service

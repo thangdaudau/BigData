@@ -116,3 +116,11 @@ def test_sampled_labels_follow_transactions(prepared: Path) -> None:
         (e.value["SOURCE"], e.value["TRANSACTION_ID"]) for e in evs if e.topic == TOPIC_LABELS
     }
     assert labelled and labelled <= sent_ids
+
+
+def test_events_of_one_source(prepared: Path) -> None:
+    evs = list(events(prepared, N_DAYS, 1.0, None, "A"))
+    assert {e.topic for e in evs} == {TOPIC_A, TOPIC_LABELS}
+    assert {e.value["SOURCE"] for e in evs if e.topic == TOPIC_LABELS} == {"A"}
+    both = list(events(prepared, N_DAYS, 1.0, None))
+    assert [e for e in both if e.topic == TOPIC_A] == [e for e in evs if e.topic == TOPIC_A]

@@ -84,6 +84,8 @@ Lúc `daily` và `train` chạy cùng lúc, tổng request là ≈ 13,2 vCPU và
 
 Ba Pod Kafka ưu tiên nằm trên ba máy khác nhau, ba Pod MongoDB cũng vậy, nên một máy hỏng chỉ mất một bản sao. Ổ đĩa của Kafka (50 GiB mỗi node) và MongoDB do provisioner `local-path` của k3s cấp, nằm trên ổ gốc của máy chạy Pod. Mỗi partition Kafka giữ dữ liệu tối đa 7 ngày và 4 GiB.
 
+Kafka có hai listener. `plain` (cổng 9092) cho các thành phần trong cụm, qua Service `fraud-kafka-kafka-bootstrap`. `external` (cổng 9094, kiểu NodePort) cho hai máy phát ngoài cụm (`aws/README.md` mục "Máy phát"): client nối tới cổng 32100 trên IP riêng của bất kỳ máy nào trong cụm để lấy danh sách broker, Kafka trả về IP riêng của máy đang chứa từng broker với cổng cố định 32000, 32001, 32002 (broker 0, 1, 2). Kafka không tự tạo topic (`auto.create.topics.enable: false`); topic chỉ do `KafkaTopic` trong `kafka/topics.yaml` tạo.
+
 ## Dựng và cập nhật
 
 Quy trình dựng lần đầu, kiểm tra sau khi dựng, CI/CD và ra phiên bản nằm trong `../README.md` chương 8 và 9.

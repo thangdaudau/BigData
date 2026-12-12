@@ -15,3 +15,33 @@ variable "lake_bucket_prefix" {
   type        = string
   default     = "fraud-lake-"
 }
+
+variable "replay_instance_type" {
+  description = "Loại máy của hai máy phát (hệ thống thẻ A, B), thuê theo giá spot"
+  type        = string
+  default     = "c7i.large"
+}
+
+variable "replay_days" {
+  description = "Số ngày mô phỏng máy phát phát lại, tính từ ngày 0"
+  type        = number
+  default     = 183
+}
+
+variable "replay_sample" {
+  description = "Tỷ lệ khách được phát (1 là toàn bộ)"
+  type        = number
+  default     = 1
+}
+
+variable "replay_alpha" {
+  description = "Hệ số nén thời gian, phải bằng REPLAY_ALPHA trong kubernetes/apps/kustomization.yaml"
+  type        = number
+  default     = 382
+}
+
+variable "replay_git_ref" {
+  description = "Nhánh hoặc tag của repo mà máy phát cài"
+  type        = string
+  default     = "main"
+}

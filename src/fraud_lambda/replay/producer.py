@@ -78,10 +78,12 @@ def _rows(path: Path, columns: list[str] | None = None) -> list[dict[str, Any]]:
     return table.to_pylist()
 
 
-def tx_events(prepared: Path, day: int, sample: float) -> Iterator[Event]:
-    """Giao dịch của ngày `day` của cả hai nguồn và nhãn của giao dịch gian lận ngày `day - 7`,
-    chưa xếp theo thời gian."""
+def tx_events(prepared: Path, day: int, sample: float, sources: str) -> Iterator[Event]:
+    """Giao dịch của ngày `day` của các nguồn trong `sources` và nhãn của giao dịch gian lận ngày
+    `day - 7` của chúng, chưa xếp theo thời gian."""
     for source, topic in (("A", TOPIC_A), ("B", TOPIC_B)):
+        if source not in sources:
+            continue
         time_col, id_col, cust_col, label_col = (
             ("TX_DATETIME", "TRANSACTION_ID", "CUSTOMER_ID", "TX_FRAUD")
             if source == "A"
@@ -111,11 +113,14 @@ def tx_events(prepared: Path, day: int, sample: float) -> Iterator[Event]:
                 yield Event(feedback, i, TOPIC_LABELS, f"{source}:{tx_id}", value)
 
 
-def events(prepared: Path, days: int, sample: float, after: datetime | None) -> Iterator[Event]:
-    """Mọi sự kiện của `days` ngày đầu, xếp theo thời gian mô phỏng, bỏ các sự kiện ≤ `after`."""
+def events(
+    prepared: Path, days: int, sample: float, after: datetime | None, sources: str = "AB"
+) -> Iterator[Event]:
+    """Mọi sự kiện của các nguồn trong `sources` trong `days` ngày đầu, xếp theo thời gian mô
+    phỏng, bỏ các sự kiện ≤ `after`."""
     first = 0 if after is None else max(0, (after - SIM_START).days)
     for day in range(first, days):
-        for e in sorted(tx_events(prepared, day, sample)):
+        for e in sorted(tx_events(prepared, day, sample, sources)):
             if after is None or e.time > after:
                 yield e
 
@@ -143,8 +148,7 @@ def create_topics() -> None:
     admin.close()
 
 
-def replay(prepared: Path, days: int, sample: float, state_path: Path) -> None:
-    create_topics()
+def replay(prepared: Path, days: int, sample: float, state_path: Path, sources: str) -> None:
     producer = KafkaProducer(
         bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS,
         key_serializer=lambda k: str(k).encode(),
@@ -157,7 +161,7 @@ def replay(prepared: Path, days: int, sample: float, state_path: Path) -> None:
     t0_wall = time.time()
     print(f"Phát từ {t0_sim} đến hết ngày {days - 1}, α = {ALPHA}")
 
-    pending = events(prepared, days, sample, resume)
+    pending = events(prepared, days, sample, resume, sources)
     nxt = next(pending, None)
     sent = 0
     next_save = t0_wall + 1
@@ -193,10 +197,13 @@ if __name__ == "__main__":
         "--state", type=Path, default=Path("data/replay/state.json"), help="file lưu tiến độ phát"
     )
     parser.add_argument(
+        "--source", choices=["A", "B"], help="chỉ phát giao dịch và nhãn của một nguồn"
+    )
+    parser.add_argument(
         "--create-topics", action="store_true", help="chỉ tạo topic (chạy trước Spark)"
     )
     args = parser.parse_args()
     if args.create_topics:
         create_topics()
     else:
-        replay(args.prepared, args.days, args.sample, args.state)
+        replay(args.prepared, args.days, args.sample, args.state, args.source or "AB")

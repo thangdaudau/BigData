@@ -69,6 +69,7 @@ Họ `g` (ARM) rẻ hơn, nhưng mọi image container phải có bản arm64. I
 main.tf              # Cấu hình hạ tầng
 outputs.tf           # Cấu hình đầu ra cho cli `terraform output`
 README.md
+replay.sh.tftpl      # Script cài và chạy bộ phát lại trên máy phát (user_data)
 terraform.tf         # Cấu hình bản thân terraform
 variables.tf         # Cấu hình các biến
 ```
@@ -77,10 +78,12 @@ variables.tf         # Cấu hình các biến
 
 Mọi tài nguyên nằm ở vùng `ap-southeast-1` (Singapore).
 
-**Mạng.** 4 máy nằm trong VPC mặc định (mạng riêng ảo AWS tạo sẵn cho mỗi tài khoản), cùng subnet mặc định của vùng khả dụng `ap-southeast-1a`, nói chuyện với nhau qua IP riêng (private IP). Security group `k3s-cluster` (tường lửa gắn vào máy) cho phép:
+**Mạng.** 4 máy của cụm nằm trong VPC mặc định (mạng riêng ảo AWS tạo sẵn cho mỗi tài khoản), cùng subnet mặc định của vùng khả dụng `ap-southeast-1a`, nói chuyện với nhau qua IP riêng (private IP). Security group `k3s-cluster` (tường lửa gắn vào máy) cho phép:
 
-- Chiều vào: mọi giao thức, chỉ từ các máy cùng security group. Không cổng nào mở ra Internet.
+- Chiều vào: mọi giao thức từ các máy cùng security group; TCP 32000–32002 và 32100 (Kafka ngoài cụm, `kubernetes/kafka/kafka.yaml`) từ security group `replay`. Không cổng nào mở ra Internet.
 - Chiều ra: mọi nơi (tải gói cài đặt, image container, gọi API AWS).
+
+Hai máy phát cùng subnet, trong security group `replay`: chiều ra mọi nơi, chiều vào không mở.
 
 **Máy.** 4 máy EC2 giống nhau:
 
@@ -94,6 +97,15 @@ Mọi tài nguyên nằm ở vùng `ap-southeast-1` (Singapore).
 - `control_plane_node`: chạy k3s ở chế độ server (API server ở cổng 6443, đồng thời vẫn chạy Pod).
 - `worker_nodes` (3 máy): chạy k3s ở chế độ agent, gia nhập cụm qua `https://<IP riêng của server>:6443`.
 - Server và agent dùng chung một token do `random_password` sinh, chỉ gồm chữ và số.
+
+**Máy phát.** `replay_nodes` gồm hai máy `replay A`, `replay B`, mỗi máy đóng vai một hệ thống thẻ (phát giao dịch và nhãn của một nguồn):
+
+- Loại máy: biến `replay_instance_type`, mặc định `c7i.large` (2 vCPU, 4 GiB RAM); ổ gốc gp3 20 GB; Ubuntu 24.04.
+- Kiểu thuê: spot loại persistent, AWS thu hồi thì máy dừng (không xóa), ổ giữ file tiến độ; có chỗ trống lại thì máy chạy tiếp.
+- Lần khởi động đầu, máy chạy `replay.sh.tftpl` (Terraform điền giá trị): cài uv, clone repo ở `replay_git_ref` vào `/opt/fraud`, `uv sync --no-dev`, cài AWS CLI, rồi bật dịch vụ systemd `fraud-replay`.
+- Mỗi lần khởi động, `fraud-replay` kéo dữ liệu của nguồn mình từ `s3://<bucket>/replay-input/<nguồn>/`, rồi chạy `fraud_lambda.replay.producer --source <nguồn>` với `--days`, `--sample` từ biến `replay_days`, `replay_sample`; `REPLAY_ALPHA` lấy từ biến `replay_alpha`, phải bằng giá trị trong `kubernetes/apps/kustomization.yaml`. Bộ phát lỗi (Kafka chưa sẵn sàng, chưa có dữ liệu) thì systemd chạy lại sau 10 giây. Tiến độ lưu ở `/var/lib/fraud-replay/state.json`.
+- Địa chỉ Kafka là cổng 32100 trên IP riêng của 4 máy cụm.
+- Đổi một biến `replay_*` thì Terraform tạo lại hai máy và phát lại từ đầu.
 
 **IAM.** Mỗi máy đội role `super-iam-role` qua instance profile `super-iam-profile`. Role cho phép mọi thao tác trên tài khoản. Hai bên dùng quyền này: SSM Agent trên máy (để vào máy qua Session Manager) và các Pod đọc ghi S3. AMI Ubuntu bật sẵn IMDSv2 với hop limit 2, nên Pod trong k3s lấy được quyền của role.
 
@@ -115,9 +127,9 @@ terraform -chdir=aws apply
 terraform -chdir=aws output
 ```
 
-`output` in ra ID của 4 máy và tên bucket. Tên bucket điền vào `LAKE_BUCKET` trong `kubernetes/apps/kustomization.yaml`.
+`output` in ra ID của 4 máy cụm, 2 máy phát và tên bucket. Tên bucket điền vào `LAKE_BUCKET` trong `kubernetes/apps/kustomization.yaml`.
 
-Session Manager chỉ vào được máy khi SSM Agent trên máy đã đăng ký với AWS. Máy `running` chưa chắc đã đăng ký: role IAM vừa tạo cần một lúc mới có hiệu lực, trong lúc đó agent thử lại thưa dần, có máy mất trên 15 phút. Kiểm tra đủ 4 máy `Online`; máy nào chậm thì khởi động lại để agent thử ngay:
+Session Manager chỉ vào được máy khi SSM Agent trên máy đã đăng ký với AWS. Máy `running` chưa chắc đã đăng ký: role IAM vừa tạo cần một lúc mới có hiệu lực, trong lúc đó agent thử lại thưa dần, có máy mất trên 15 phút. Kiểm tra đủ 6 máy (4 máy cụm, 2 máy phát) `Online`; máy nào chậm thì khởi động lại để agent thử ngay:
 
 ```bash
 aws ssm describe-instance-information --region ap-southeast-1 --query 'InstanceInformationList[].[InstanceId,PingStatus]' --output text
@@ -151,7 +163,9 @@ kubectl --kubeconfig .kube/config get nodes
 
 Khi 4 máy chạy, chi phí khoảng 1,08 USD/giờ: máy 4 × 0,252 USD/giờ [^10], ổ 400 GB × 0,096 USD/GB-tháng [^11], IPv4 công khai 4 × 0,005 USD/giờ [^12].
 
-- **Dừng giữa các buổi làm**: `aws ec2 stop-instances --region ap-southeast-1 --instance-ids <4 ID>`. Khi dừng chỉ còn tiền ổ, khoảng 1,26 USD/ngày. `start-instances` bật lại; k3s tự chạy cùng máy, IP riêng không đổi nên agent tự nối lại server.
+Hai máy phát tính thêm theo giá spot của `c7i.large`, thay đổi theo thời điểm.
+
+- **Dừng giữa các buổi làm**: `aws ec2 stop-instances --region ap-southeast-1 --instance-ids <6 ID>`. Khi dừng chỉ còn tiền ổ của 4 máy cụm, khoảng 1,26 USD/ngày, cộng ổ 20 GB của mỗi máy phát. Máy phát bật lại thì phát tiếp từ file tiến độ. `start-instances` bật lại; k3s tự chạy cùng máy, IP riêng không đổi nên agent tự nối lại server.
 - **Xóa hẳn**: `terraform -chdir=aws destroy`. Bucket còn dữ liệu thì phải làm rỗng trước bằng `aws s3 rm s3://<tên bucket> --recursive`.
 
 ## Tham khảo

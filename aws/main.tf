@@ -187,6 +187,94 @@ resource "aws_instance" "worker_nodes" {
   EOF
 }
 
+/*
+Hai máy phát: hệ thống thẻ A và B, ngoài cụm k3s, ghi thẳng vào Kafka qua listener nodeport
+(kubernetes/kafka/kafka.yaml)
+*/
+
+data "aws_region" "current" {}
+
+resource "aws_security_group" "replay_security_group" {
+  name   = "replay"
+  vpc_id = data.aws_vpc.vpc_default.id
+}
+
+# Máy phát cần ra internet (uv, GitHub) và tới S3
+resource "aws_vpc_security_group_egress_rule" "replay_egress_rule_all" {
+  security_group_id = aws_security_group.replay_security_group.id
+  cidr_ipv4         = "0.0.0.0/0"
+  ip_protocol       = "-1"
+}
+
+# Cụm chỉ mở cổng Kafka ngoài cụm cho máy phát: 3 broker và bootstrap
+resource "aws_vpc_security_group_ingress_rule" "cluster_ingress_rule_kafka_brokers" {
+  security_group_id            = aws_security_group.security_group.id
+  referenced_security_group_id = aws_security_group.replay_security_group.id
+  ip_protocol                  = "tcp"
+  from_port                    = 32000
+  to_port                      = 32002
+}
+
+resource "aws_vpc_security_group_ingress_rule" "cluster_ingress_rule_kafka_bootstrap" {
+  security_group_id            = aws_security_group.security_group.id
+  referenced_security_group_id = aws_security_group.replay_security_group.id
+  ip_protocol                  = "tcp"
+  from_port                    = 32100
+  to_port                      = 32100
+}
+
+resource "aws_instance" "replay_nodes" {
+  for_each = toset(["A", "B"])
+  ami      = data.aws_ami.ubuntu.id
+
+  instance_type = var.replay_instance_type
+
+  # Bị AWS thu hồi thì máy dừng, ổ giữ file tiến độ; có chỗ trống lại thì máy chạy tiếp
+  instance_market_options {
+    market_type = "spot"
+    spot_options {
+      spot_instance_type             = "persistent"
+      instance_interruption_behavior = "stop"
+    }
+  }
+
+  root_block_device {
+    volume_type = "gp3"
+    volume_size = 20
+  }
+
+  vpc_security_group_ids = [aws_security_group.replay_security_group.id]
+  subnet_id              = data.aws_subnet.default_subnet_a.id
+
+  # SSM và đọc dữ liệu phát lại trên S3
+  iam_instance_profile = aws_iam_instance_profile.super_iam_profile.name
+
+  lifecycle {
+    ignore_changes = [ami]
+  }
+
+  # Đổi số ngày, mẫu hay α thì tạo lại máy và phát lại từ đầu
+  user_data_replace_on_change = true
+  user_data = templatefile("${path.module}/replay.sh.tftpl", {
+    source  = each.key
+    region  = data.aws_region.current.region
+    git_ref = var.replay_git_ref
+    bucket  = aws_s3_bucket.lake_bucket.bucket
+    alpha   = var.replay_alpha
+    days    = var.replay_days
+    sample  = var.replay_sample
+    # Cổng bootstrap trên mọi máy của cụm (NodePort mở trên mọi máy)
+    bootstrap = join(",", [
+      for ip in concat([aws_instance.control_plane_node.private_ip], aws_instance.worker_nodes[*].private_ip) :
+      "${ip}:32100"
+    ])
+  })
+
+  tags = {
+    Name = "replay ${each.key}"
+  }
+}
+
 # Elastic ip cho control plane
 # resource "aws_eip" "control_plane_node_eip" {
 #   instance = aws_instance.control_plane_node.id

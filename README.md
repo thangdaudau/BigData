@@ -169,11 +169,11 @@ uv run --group dashboard streamlit run src/fraud_lambda/dashboard/app.py
 
 ## 8. Triển khai trên AWS
 
-Hệ thống chạy thật trên cụm k3s (bản Kubernetes gọn nhẹ) gồm 4 máy EC2, Data Lake là một bucket S3; hạ tầng dựng bằng Terraform. Ba nơi tham gia:
+Hệ thống chạy thật trên cụm k3s (bản Kubernetes gọn nhẹ) gồm 4 máy EC2, Data Lake là một bucket S3; hai máy EC2 ngoài cụm đóng vai hai hệ thống thẻ, phát dữ liệu vào Kafka. Hạ tầng dựng bằng Terraform. Ba nơi tham gia:
 
 - **GitHub** (`thangdaudau/BigData`): code, manifest Kubernetes, CI (GitHub Actions).
 - **Docker Hub** (`daudaucsffdd654/fraud-lambda`): image chung của ứng dụng.
-- **AWS** (vùng `ap-southeast-1`): 4 máy EC2 và bucket S3.
+- **AWS** (vùng `ap-southeast-1`): 4 máy EC2 của cụm, 2 máy phát và bucket S3.
 
 ```text
                  git push / git tag
@@ -206,6 +206,8 @@ aws service-quotas get-service-quota --region ap-southeast-1 --service-code ec2 
 aws service-quotas request-service-quota-increase --region ap-southeast-1 --service-code ec2 --quota-code L-1216C47A --desired-value 16
 ```
 
+Hai máy phát (`c7i.large`, mỗi máy 2 vCPU) thuê spot, dùng 4 vCPU của hạn mức spot. Cụm thuê thêm máy spot (biến `spot_nodes`, mỗi máy 4 vCPU) thì tổng vCPU spot không được vượt hạn mức `L-34B43A08`.
+
 **GitHub.** Trong Settings của repo, mục Secrets and variables → Actions:
 
 - Variable `DOCKERHUB_USERNAME`: tên tài khoản Docker Hub.
@@ -215,7 +217,7 @@ aws service-quotas request-service-quota-increase --region ap-southeast-1 --serv
 
 ### 8.2. Dựng hạ tầng
 
-Dựng theo `aws/README.md` mục "Dựng hạ tầng": Terraform tạo 4 máy EC2 cài sẵn k3s, IAM role cho máy, security group và bucket S3. Hạn mức on-demand chưa đủ 16 vCPU thì thuê một phần máy theo giá spot bằng biến `spot_nodes`, vd `terraform -chdir=aws apply -var spot_nodes=2` (2 máy spot, 2 máy on-demand).
+Dựng theo `aws/README.md` mục "Dựng hạ tầng": Terraform tạo 4 máy EC2 cài sẵn k3s, 2 máy phát (mục 8.6), IAM role cho máy, security group và bucket S3. Hạn mức on-demand chưa đủ 16 vCPU thì thuê một phần máy theo giá spot bằng biến `spot_nodes`, vd `terraform -chdir=aws apply -var spot_nodes=2` (2 máy spot, 2 máy on-demand).
 
 Mở đường tới API của cụm (chạy trong một terminal riêng suốt buổi làm việc) và lấy kubeconfig về `.kube/config` theo `aws/README.md` mục "Dùng kubectl từ máy cá nhân". Các lệnh `kubectl`, `helm` dưới đây giả định biến `KUBECONFIG` trỏ tới file đó:
 
@@ -278,7 +280,28 @@ Từ lúc áp `root.yaml` tới khi đạt hết mất khoảng 10 phút.
 
 ### 8.6. Phát lại dữ liệu
 
-Trên AWS, bộ phát lại đóng vai hai hệ thống thẻ của ngân hàng: chạy ngoài cụm k3s và ghi thẳng vào Kafka. Máy chạy bộ phát lại và đường vào Kafka cho client ngoài cụm chưa có trong repo: Terraform chỉ dựng 4 máy của cụm, Kafka chỉ có listener nội bộ cổng 9092.
+Trên AWS, bộ phát lại đóng vai hai hệ thống thẻ của ngân hàng, mỗi hệ thống một máy EC2 ngoài cụm (`replay A`, `replay B`): máy A phát `tx_a` cùng nhãn của nguồn A, máy B phát `tx_b` cùng nhãn của nguồn B. Máy phát ghi thẳng vào Kafka qua listener ngoài cụm: cổng 32100 (bootstrap) trên IP riêng của máy cụm, rồi tới từng broker ở cổng 32000–32002; security group của cụm chỉ mở các cổng này cho máy phát. Terraform dựng hai máy cùng hạ tầng; cài đặt trên máy mô tả ở `aws/README.md` mục "Máy phát".
+
+**Đưa dữ liệu lên S3** (một lần, sau khi dựng hạ tầng; `data/prepared/` sinh theo chương 4):
+
+```bash
+aws s3 sync data/prepared "s3://$(terraform -chdir=aws output -raw s3_bucket)/replay-input/"
+```
+
+Máy phát tự chạy bộ phát lại khi bật: chưa có dữ liệu hay Kafka chưa sẵn sàng thì nó thử lại mỗi 10 giây, nên không cần chờ cụm xong mới đưa dữ liệu lên. Spark đọc mỗi topic từ đầu, nên sự kiện phát trước khi Spark chạy không mất (Kafka giữ tối đa 7 ngày).
+
+**Theo dõi** qua Session Manager, ID máy lấy từ `terraform -chdir=aws output replay_nodes_id`:
+
+```bash
+aws ssm start-session --region ap-southeast-1 --target <id máy phát>
+sudo journalctl -u fraud-replay -f
+```
+
+**Đổi lượt phát.** Số ngày, tỷ lệ mẫu và hệ số nén là biến Terraform `replay_days` (mặc định 183), `replay_sample` (1), `replay_alpha` (382, phải bằng `REPLAY_ALPHA` trong `kubernetes/apps/kustomization.yaml`). Đổi biến thì Terraform tạo lại hai máy phát và phát lại từ đầu, vd lượt thử 10 ngày:
+
+```bash
+terraform -chdir=aws apply -var replay_days=10
+```
 
 ### 8.7. Dừng và xóa
 
@@ -290,7 +313,7 @@ Trên AWS, bộ phát lại đóng vai hai hệ thống thẻ của ngân hàng:
   terraform -chdir=aws destroy
   ```
 
-  Mọi thứ trong cụm (Argo CD, Kafka, MongoDB, dữ liệu trên ổ của máy) mất cùng các máy EC2. Image trên Docker Hub và repo GitHub giữ nguyên, nên dựng lại chỉ cần làm lại từ mục 8.2.
+  Mọi thứ trong cụm (Argo CD, Kafka, MongoDB, dữ liệu trên ổ của máy) mất cùng các máy EC2; lệnh `aws s3 rm` xóa cả dữ liệu phát lại `replay-input/`. Image trên Docker Hub và repo GitHub giữ nguyên, nên dựng lại chỉ cần làm lại từ mục 8.2.
 
 ## 9. CI/CD và ra phiên bản
 
