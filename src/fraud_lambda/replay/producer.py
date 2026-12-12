@@ -24,9 +24,6 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
-from kafka import KafkaAdminClient, KafkaProducer
-from kafka.admin import NewTopic
-from kafka.errors import TopicAlreadyExistsError
 
 from fraud_lambda.config import (
     ALPHA,
@@ -146,7 +143,15 @@ def save_state(path: Path, t_sim: datetime) -> None:
     os.replace(tmp, path)
 
 
+# Hai hàm dưới import thư viện Kafka bên trong: job nạp sẵn (jobs/preload.py) dùng tx_events
+# trong image Spark, image này không cài thư viện Kafka cho Python
+
+
 def create_topics() -> None:
+    from kafka import KafkaAdminClient
+    from kafka.admin import NewTopic
+    from kafka.errors import TopicAlreadyExistsError
+
     admin = KafkaAdminClient(bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS)
     for topic in TOPICS:
         with contextlib.suppress(TopicAlreadyExistsError):
@@ -157,6 +162,8 @@ def create_topics() -> None:
 def replay(
     prepared: Path, days: int, first_day: int, sample: float, state_path: Path, sources: str
 ) -> None:
+    from kafka import KafkaProducer
+
     producer = KafkaProducer(
         bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS,
         key_serializer=lambda k: str(k).encode(),
