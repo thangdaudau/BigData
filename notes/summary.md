@@ -426,11 +426,11 @@ Toàn bộ lượt chạy kéo dài ≈ 11 giờ 30 phút thật, nên mọi th�
 
   Các micro-batch chạy tuần tự, nên khi micro-batch sau bắt đầu, tổng hợp của micro-batch trước đã nằm sẵn trong `customer_hourly_speed`.
 
-- **Thực thi**: mỗi micro-batch chỉ vài nghìn bản ghi, nên được xử lý trong một partition: phiên Spark của truy vấn tắt AQE, broadcast join và whole-stage codegen, các bảng tra từ Serving Layer chuyển vào Spark qua Arrow. Mọi phiên Spark tắt việc ghi vị trí dòng code Python vào từng lệnh gọi DataFrame (`spark.python.sql.dataFrameDebugging.enabled = false`). Checkpoint streaming trên S3 ghi thẳng file đích (`AbortableStreamBasedCheckpointFileManager`) thay vì ghi file tạm rồi đổi tên, vì đổi tên trên S3 là chép lại cả file. Phần lớn thời gian một micro-batch là chi phí cố định (dựng kế hoạch truy vấn, lập lịch job), không phụ thuộc số bản ghi.
+- **Thực thi**: mỗi micro-batch chỉ vài nghìn bản ghi, nên được xử lý trong một partition: phiên Spark của truy vấn tắt AQE, broadcast join và whole-stage codegen, các bảng tra từ Serving Layer chuyển vào Spark qua Arrow. Hai nguồn A và B của cùng micro-batch được xử lý song song trên hai luồng của driver, vì phần lớn thời gian mỗi nguồn là chờ JVM (tối ưu kế hoạch, chạy job) và chờ MongoDB. Mọi phiên Spark tắt việc ghi vị trí dòng code Python vào từng lệnh gọi DataFrame (`spark.python.sql.dataFrameDebugging.enabled = false`). Checkpoint streaming trên S3 ghi thẳng file đích (`AbortableStreamBasedCheckpointFileManager`) thay vì ghi file tạm rồi đổi tên, vì đổi tên trên S3 là chép lại cả file. Phần lớn thời gian một micro-batch là chi phí cố định (dựng kế hoạch truy vấn, lập lịch job), không phụ thuộc số bản ghi.
 
 - **Không dùng watermark của Spark**: trạng thái theo khách hàng nằm trong MongoDB, Spark không giữ trạng thái nào. Giao dịch đến trễ vẫn được chấm điểm và cộng vào đúng giờ của nó.
 
-- **Độ trễ mục tiêu**: 1–2 giây từ Kafka đến lúc có điểm, đo theo mục 4.2.
+- **Độ trễ mục tiêu**: 1–2 giây từ Kafka đến lúc có điểm, đo theo mục 4.2. Lượt đo trên cụm AWS (phát lại 2 ngày ở $\alpha = 382$, có mô hình, 357.181 giao dịch): p50/p95/p99 = 1,3 / 1,9 / 4,5 giây, micro-batch trung vị 1,19 giây; bỏ 90 giây khởi động đầu thì p99 = 2,0 giây.
 
 ### 3.4. Serving Layer (MongoDB)
 
