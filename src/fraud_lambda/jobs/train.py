@@ -24,6 +24,7 @@ from fraud_lambda.config import (
     SOURCES,
     TEST_DAYS,
     TOP_K,
+    TRAIN_GAP_DAYS,
     TRAIN_WINDOW_DAYS,
     features_path,
     models_path,
@@ -49,11 +50,11 @@ class Split(NamedTuple):
 
 
 def split_days(day: int) -> Split:
-    """Kiểm tra: 7 ngày gần nhất có đủ nhãn; bỏ trống 7 ngày trước đó; huấn luyện: tối đa
-    TRAIN_WINDOW_DAYS ngày ngay trước khoảng trống."""
+    """Kiểm tra: TEST_DAYS ngày gần nhất có đủ nhãn; bỏ trống TRAIN_GAP_DAYS ngày trước đó;
+    huấn luyện: tối đa TRAIN_WINDOW_DAYS ngày ngay trước khoảng trống."""
     test_last = day - LABEL_DELAY_DAYS
     test_first = test_last - TEST_DAYS + 1
-    train_last = test_first - LABEL_DELAY_DAYS - 1
+    train_last = test_first - TRAIN_GAP_DAYS - 1
     train_first = max(0, train_last - TRAIN_WINDOW_DAYS + 1)
     return Split(train_first, train_last, test_first, test_last)
 

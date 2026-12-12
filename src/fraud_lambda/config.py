@@ -52,9 +52,13 @@ FEATURES_AHEAD_DAYS = 2
 TERMINAL_DELAY_DAYS = LABEL_DELAY_DAYS + FEATURES_AHEAD_DAYS
 
 # --- Huấn luyện (chỉ số ngày tính từ 0) ---
-TRAIN_FIRST_DAY = 27  # ngày mô phỏng thứ 28
+# Lượt thử ngắn đặt TRAIN_FIRST_DAY=8, TEST_DAYS=1, TRAIN_GAP_DAYS=0: ngày 8 đóng thì huấn luyện
+# trên ngày 0, kiểm tra trên ngày 1
+TRAIN_FIRST_DAY = int(os.environ.get("TRAIN_FIRST_DAY", "27"))  # mặc định: ngày mô phỏng thứ 28
 TRAIN_EVERY_DAYS = 7
-TEST_DAYS = 7
+TEST_DAYS = int(os.environ.get("TEST_DAYS", "7"))
+# Khoảng trống giữa tập huấn luyện và tập kiểm tra, mặc định bằng độ trễ nhãn
+TRAIN_GAP_DAYS = int(os.environ.get("TRAIN_GAP_DAYS", str(LABEL_DELAY_DAYS)))
 TRAIN_WINDOW_DAYS = 60
 TOP_K = 100
 
