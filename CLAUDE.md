@@ -39,4 +39,4 @@ Luồng dữ liệu: `data/prepared/{A,B}/day=.../data.parquet` → bộ phát l
 - Bronze là Parquet thường qua file sink (không Delta, không compaction), phân vùng theo `day`; đọc từ thư mục gốc rồi lọc `day`.
 - `dashboard/app.py`: Streamlit đọc MongoDB (`uv run --group dashboard streamlit run src/fraud_lambda/dashboard/app.py`).
 
-Thứ tự chạy hệ thống trên local có trong `README.md` mục "Chạy hệ thống".
+`README.md` là tài liệu chính của repo: thứ tự chạy trên local (chương 7), biến môi trường (chương 5), triển khai AWS và CI/CD (chương 8, 9).

@@ -1,6 +1,6 @@
 # Replica set MongoDB 3 thành viên. Operator MongoDB đọc tài nguyên này rồi tự dựng
 # StatefulSet, khởi tạo replica set, tạo user và Secret chứa chuỗi kết nối.
-# Mật khẩu của user nằm trong Secret fraud-user-password, tạo bằng lệnh trong ../README.md.
+# Mật khẩu của user nằm trong Secret fraud-user-password, tạo bằng lệnh trong ../../README.md mục 8.4.
 apiVersion: mongodbcommunity.mongodb.com/v1
 kind: MongoDBCommunity
 metadata:

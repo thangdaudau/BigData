@@ -86,7 +86,7 @@ Ba Pod Kafka ưu tiên nằm trên ba máy khác nhau, ba Pod MongoDB cũng vậ
 
 ## Dựng và cập nhật
 
-Quy trình dựng lần đầu, kiểm tra sau khi dựng, CI/CD và ra phiên bản nằm trong `../DEPLOY.md`.
+Quy trình dựng lần đầu, kiểm tra sau khi dựng, CI/CD và ra phiên bản nằm trong `../README.md` chương 8 và 9.
 
 ## Kiểm tra manifest
 
