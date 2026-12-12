@@ -75,12 +75,12 @@ Request là phần CPU và bộ nhớ Kubernetes dành riêng cho Pod khi xếp 
 |---|---|---|---|
 | Kafka | 3 | 0,5 | 2 GiB (heap JVM 1 GiB) |
 | MongoDB (`mongod`) | 3 | 0,5 | 2 GiB |
-| `stream`: driver / executor | 1 / 2 | 1 / 2 | 5,6 GiB / 2,8 GiB |
+| `stream`: driver / executor | 1 / 2 | 1 / 0,5 | 5,6 GiB / 2,8 GiB |
 | `daily`: driver / executor | 1 / 2 | 0,5 / 1 | 2,8 GiB |
 | `train`: driver / executor | 1 / 2 | 0,5 / 1 | 2,8 GiB |
 | `orchestrator` / `dashboard` | 1 / 1 | 0,1 / 0,1 | 256 MiB / 512 MiB |
 
-Lúc `daily` và `train` chạy cùng lúc, tổng request là ≈ 13,2 vCPU và ≈ 41 GiB, chưa tính operator, Argo CD và thành phần hệ thống của k3s; cụm có 16 vCPU và 64 GiB (4 máy m7i.xlarge).
+Executor của `stream` có 2 luồng chạy task nhưng request 0,5 vCPU, vì mỗi micro-batch chỉ vài nghìn dòng. Lúc `daily` và `train` chạy cùng lúc, tổng request là ≈ 10,2 vCPU và ≈ 41 GiB, chưa tính container agent của MongoDB (0,5 vCPU mỗi Pod), operator, Argo CD và thành phần hệ thống của k3s; cụm có 16 vCPU và 64 GiB (4 máy m7i.xlarge).
 
 Ba Pod Kafka ưu tiên nằm trên ba máy khác nhau, ba Pod MongoDB cũng vậy, nên một máy hỏng chỉ mất một bản sao. Ổ đĩa của Kafka (50 GiB mỗi node) và MongoDB do provisioner `local-path` của k3s cấp, nằm trên ổ gốc của máy chạy Pod. Mỗi partition Kafka giữ dữ liệu tối đa 7 ngày và 4 GiB.
 

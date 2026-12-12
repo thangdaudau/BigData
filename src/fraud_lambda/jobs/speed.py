@@ -140,7 +140,9 @@ def prior_hourly(
     fields = {n: 1 for n in PRIOR_SCHEMA.fieldNames()} | {"_id": 0}
     query = {"customer_id": {"$in": customers}}
     batch_hours = {"$gte": lo, "$lte": last_hour, "$lt": t_batch_end}
-    rows = list(d[serving.HOURLY_BATCH].find(query | {"hour": batch_hours}, fields))
+    # Index phủ: MongoDB trả kết quả từ index, không đọc document
+    batch = d[serving.HOURLY_BATCH].find(query | {"hour": batch_hours}, fields)
+    rows = list(batch.hint(serving.HOURLY_BATCH_INDEX))
     speed_hours = {"$gte": max(lo, t_batch_end), "$lte": last_hour}
     own = {"last_batch_id": 1, "batch_nb": 1, "batch_sum": 1}
     for doc in d[serving.HOURLY_SPEED].find(query | {"hour": speed_hours}, fields | own):
@@ -217,7 +219,8 @@ def process_source(spark: SparkSession, kafka_rows: DataFrame, source: str, batc
     topic = TX_TOPIC[source]
     msgs = parse(kafka_rows.where(F.col("topic") == topic), topic)
     msgs = msgs.drop("partition")
-    tx = normalize(msgs, source).valid.persist()
+    # Bộ phát chạy lại thì Kafka có bản tin lặp: bỏ trùng trong micro-batch
+    tx = normalize(msgs, source).valid.dropDuplicates(["tx_id"]).persist()
     try:
         return score_source(spark, tx, source, batch_id)
     finally:
@@ -226,11 +229,17 @@ def process_source(spark: SparkSession, kafka_rows: DataFrame, source: str, batc
 
 def score_source(spark: SparkSession, tx: DataFrame, source: str, batch_id: int) -> int:
     laps = serving.Laps()
-    # Khách, giờ và (terminal, ngày) có trong micro-batch, lấy về driver trong một lần
+    # Mã giao dịch, khách, giờ và (terminal, ngày) của micro-batch, lấy về driver trong một lần
     key_cols = [F.col("customer_id"), F.date_trunc("hour", "event_time").alias("hour")]
     if source == "A":
         key_cols += [F.col("terminal_id"), F.to_date("event_time").alias("day")]
-    keys = tx.select(*key_cols).distinct().collect()
+    keys = tx.select("tx_id", *key_cols).collect()
+    # Giao dịch lặp đã chấm ở micro-batch trước: giữ kết quả cũ, không chấm và cộng lại
+    seen = serving.scored_before([r["tx_id"] for r in keys], batch_id)
+    if seen:
+        tx = tx.where(~F.col("tx_id").isin(seen))
+        dropped = set(seen)
+        keys = [r for r in keys if r["tx_id"] not in dropped]
     if not keys:
         return 0
     laps("keys")
@@ -247,7 +256,13 @@ def score_source(spark: SparkSession, tx: DataFrame, source: str, batch_id: int)
     columns = [*SILVER_COLUMNS[source], "kafka_ts", *COMPUTED_FEATURES[source], "risk_score"]
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     docs: list[dict[str, Any]] = [
-        {"_id": r["tx_id"], **r.asDict(), "model_version": version, "scored_at": now}
+        {
+            "_id": r["tx_id"],
+            **r.asDict(),
+            "model_version": version,
+            "scored_at": now,
+            "batch_id": batch_id,
+        }
         for r in scored.select(*columns).collect()
     ]
     laps("score_collect")
@@ -256,7 +271,12 @@ def score_source(spark: SparkSession, tx: DataFrame, source: str, batch_id: int)
     add_hourly_speed(docs, batch_id)
     laps("inc_hourly")
     latencies = [(now - d["kafka_ts"]).total_seconds() for d in docs]
-    stats = {"steps": laps.steps, "n_customers": len(customers), "n_prior": len(prior_rows)}
+    stats = {
+        "steps": laps.steps,
+        "n_customers": len(customers),
+        "n_prior": len(prior_rows),
+        "n_seen": len(seen),
+    }
     serving.record_latency(batch_id, source, now, latencies, stats)
     return len(docs)
 
