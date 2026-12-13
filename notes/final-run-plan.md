@@ -32,7 +32,7 @@ Ngày cuối (182) không đóng (`notes/summary.md` mục 3.1), nên Batch Laye
 
 ## 3. Trình tự
 
-Trước khi dựng: đăng nhập lại `aws login` (phiên quá ≈ 12 giờ thì Run Command của Systems Manager bị từ chối, nên đăng nhập lại lần nữa ở ≈ T0 + 6 giờ), tắt các chương trình nặng trên máy cá nhân (máy giữ đường chuyển tiếp cổng tới cụm suốt lượt chạy). Lượt chạy bắt đầu buổi sáng để các tình huống lỗi ở mục 4 rơi vào ban ngày.
+Phiên `aws login` chỉ sống ≈ 12 giờ, ngắn hơn lượt chạy, nên mọi lệnh AWS của lượt chạy dùng một access key tạm của user IAM vận hành; key bị xóa ở bước dọn dẹp, sau khi xóa hạ tầng. Trước khi dựng: tắt các chương trình nặng trên máy cá nhân (máy giữ đường chuyển tiếp cổng tới cụm suốt lượt chạy). Lượt chạy bắt đầu buổi sáng để các tình huống lỗi ở mục 4 rơi vào ban ngày.
 
 Dựng và kiểm tra theo `README.md` mục 8.2–8.5, với `terraform -chdir=aws apply -var replay_git_ref=v0.3.3`. Dữ liệu chỉ đưa lên `replay-input/` (mục 8.6) sau khi `stream` đã ở trạng thái `RUNNING`, để Speed Layer không bắt đầu bằng một khối tồn đọng trên Kafka.
 
