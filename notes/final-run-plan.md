@@ -122,7 +122,7 @@ Speed Layer xử lý mỗi micro-batch trong một partition (`notes/summary.md`
 
 ## 7. Ảnh chụp dashboard
 
-Chụp toàn trang dashboard (`README.md` chương 10) ở ba thời điểm: ≈ T0 + 2 giờ (sau mô hình đầu tiên), ≈ T0 + 6 giờ, và cuối lượt. Ảnh lưu ở `reports/final-run/`.
+Chụp dashboard (`README.md` chương 10) ở ba thời điểm: ≈ T0 + 2 giờ (sau mô hình đầu tiên), ≈ T0 + 6 giờ, và cuối lượt. Mỗi lần chụp ra một ảnh cho mỗi mục của trang (cắt theo tiêu đề mục), rộng 1.600 px. Ảnh lưu ở `reports/final-run/`.
 
 ## 8. Thu thập số liệu
 
