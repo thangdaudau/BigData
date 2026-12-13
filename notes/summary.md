@@ -575,7 +575,7 @@ Người vận hành vào shell của máy bằng Session Manager của Systems 
 
 **Tài nguyên và bố trí.** Mỗi Pod Kafka, MongoDB được dành 0,5 vCPU và 2 GiB; mỗi Pod Spark 2 GiB bộ nhớ JVM (driver của Speed Layer 4 GiB) cộng 40% cho phần ngoài JVM. Executor của Speed Layer chỉ được dành 0,5 vCPU, vì mỗi micro-batch chỉ vài nghìn dòng. Lúc Tác vụ 1 và Tác vụ 2 chạy cùng lúc, tổng tài nguyên các Pod yêu cầu là ≈ 10,2 vCPU và ≈ 41 GiB, trên 16 vCPU và 64 GiB của cụm. Ba Pod Kafka được ưu tiên đặt trên ba máy khác nhau, ba Pod MongoDB cũng vậy, nên một máy hỏng chỉ mất một bản sao. Đĩa của Kafka và MongoDB do bộ cấp đĩa `local-path` có sẵn trong k3s tạo trên ổ gốc của máy chạy Pod.
 
-**Cấu hình.** Mọi thành phần của ứng dụng dùng chung một image (Spark 4.2.1, connector Kafka, S3A, code trong `src/`) và nhận cấu hình chung từ một ConfigMap: địa chỉ Kafka, tên database, bucket, vùng AWS, `REPLAY_ALPHA`, và image cho các SparkApplication do bộ điều phối tạo. `MONGO_URI` lấy từ Secret do operator MongoDB sinh. Mật khẩu của user `fraud` nằm trong một Secret tạo tay khi dựng cụm, không nằm trong git.
+**Cấu hình.** Mọi thành phần của ứng dụng dùng chung một image (Spark 4.2.1, connector Kafka, S3A, code trong `src/`) và nhận cấu hình chung từ một ConfigMap: địa chỉ Kafka, tên database, bucket, vùng AWS, `REPLAY_ALPHA`, và image cho các SparkApplication do bộ điều phối tạo. `MONGO_URI` lấy từ Secret do operator MongoDB sinh. Mật khẩu của user `fraud` là một chuỗi ngẫu nhiên, sinh khi dựng cụm và chỉ nằm trong một Secret của cụm, không nằm trong git.
 
 ## 6. Thực nghiệm
 

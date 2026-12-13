@@ -247,11 +247,11 @@ Image tag phải trùng `newTag` trong `kubernetes/apps/kustomization.yaml`. Hai
 ```bash
 helm install argocd argo-cd --repo https://argoproj.github.io/argo-helm --version 10.20.9 --namespace argocd --create-namespace -f kubernetes/argocd/values.yaml
 kubectl create namespace fraud
-kubectl create secret generic fraud-user-password -n fraud --from-literal=password=<mật khẩu chỉ gồm chữ và số>
+kubectl create secret generic fraud-user-password -n fraud --from-literal=password=$(openssl rand -hex 20)
 kubectl apply -f kubernetes/argocd/root.yaml
 ```
 
-Secret `fraud-user-password` chứa mật khẩu của user MongoDB `fraud`; mật khẩu chỉ nằm trong cụm, không nằm trong git. Sau lệnh cuối, Argo CD tự dựng mọi thứ theo thứ tự phụ thuộc (cơ chế ở `kubernetes/README.md`): ba operator, cụm Kafka, replica set MongoDB, rồi ứng dụng.
+Secret `fraud-user-password` chứa mật khẩu của user MongoDB `fraud`, một chuỗi ngẫu nhiên 40 ký tự hex sinh ngay trong lệnh, không in ra và chỉ nằm trong cụm. Operator MongoDB tạo user `fraud` với mật khẩu này rồi sinh Secret chứa chuỗi kết nối, các thành phần của ứng dụng lấy `MONGO_URI` từ đó, nên không ai cần biết mật khẩu. Sau lệnh cuối, Argo CD tự dựng mọi thứ theo thứ tự phụ thuộc (cơ chế ở `kubernetes/README.md`): ba operator, cụm Kafka, replica set MongoDB, rồi ứng dụng.
 
 Repo đang công khai nên Argo CD đọc được không cần đăng nhập. Repo chuyển sang riêng tư thì cấp cho Argo CD một fine-grained personal access token chỉ có quyền đọc nội dung repo:
 
