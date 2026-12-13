@@ -89,6 +89,8 @@ _models: dict[str, tuple[str, PipelineModel]] = {}
 # Hai nguồn của một micro-batch xử lý song song: phần lớn thời gian mỗi nguồn là chờ JVM (tối
 # ưu kế hoạch, chạy job) và chờ Mongo, lúc đó luồng Python nhả GIL
 _pool = ThreadPoolExecutor(max_workers=2)
+# Các collection tổng hợp giờ trong cửa sổ của micro-batch (≈ 31 ngày) đọc song song
+_mongo_pool = ThreadPoolExecutor(max_workers=8)
 
 
 def inherit_job_properties(f: Callable[[str], int]) -> Callable[[str], int]:
@@ -132,23 +134,23 @@ def without_batch(doc: dict[str, Any], batch_id: int) -> dict[str, Any] | None:
 def prior_hourly(
     customers: list[str], first_hour: datetime, last_hour: datetime, batch_id: int
 ) -> list[dict[str, Any]]:
-    """Tổng hợp theo giờ của các khách, hợp nhất theo `T_batch`: giờ thuộc ngày ≤ T_batch lấy
-    từ `customer_hourly_batch`, còn lại từ `customer_hourly_speed`."""
+    """Tổng hợp theo giờ của các khách, hợp nhất theo `T_batch`: ngày ≤ T_batch lấy từ collection
+    của Batch, ngày sau đó lấy từ collection của Speed Layer."""
     t_batch_end = day_end(serving.get_t_batch())
     lo = first_hour - timedelta(hours=MAX_WINDOW_HOURS)
-    d = serving.db()
     fields = {n: 1 for n in PRIOR_SCHEMA.fieldNames()} | {"_id": 0}
-    query = {"customer_id": {"$in": customers}}
-    batch_hours = {"$gte": lo, "$lte": last_hour, "$lt": t_batch_end}
-    # Index phủ: MongoDB trả kết quả từ index, không đọc document
-    batch = d[serving.HOURLY_BATCH].find(query | {"hour": batch_hours}, fields)
-    rows = list(batch.hint(serving.HOURLY_BATCH_INDEX))
-    speed_hours = {"$gte": max(lo, t_batch_end), "$lte": last_hour}
+    query = {"customer_id": {"$in": customers}, "hour": {"$gte": lo, "$lte": last_hour}}
     own = {"last_batch_id": 1, "batch_nb": 1, "batch_sum": 1}
-    for doc in d[serving.HOURLY_SPEED].find(query | {"hour": speed_hours}, fields | own):
-        if (kept := without_batch(doc, batch_id)) is not None:
-            rows.append(kept)
-    return rows
+
+    def read(day: date) -> list[dict[str, Any]]:
+        d = serving.db()
+        if datetime(day.year, day.month, day.day) < t_batch_end:
+            return list(d[serving.hourly_name(serving.HOURLY_BATCH, day)].find(query, fields))
+        docs = d[serving.hourly_name(serving.HOURLY_SPEED, day)].find(query, fields | own)
+        return [kept for doc in docs if (kept := without_batch(doc, batch_id)) is not None]
+
+    days = [lo.date() + timedelta(days=i) for i in range((last_hour.date() - lo.date()).days + 1)]
+    return [row for rows in _mongo_pool.map(read, days) for row in rows]
 
 
 def terminal_lookup(spark: SparkSession, keys: list[tuple[int, date]]) -> DataFrame:
@@ -185,8 +187,9 @@ def add_hourly_speed(docs: list[dict[str, Any]], batch_id: int) -> None:
         t = totals[(doc["customer_id"], hour)]
         t[0] += 1
         t[1] += doc["amount"]
-    ops: list[UpdateOne] = [
-        UpdateOne(
+    by_day: dict[date, list[UpdateOne]] = defaultdict(list)
+    for (cust, hour), (nb, amount) in totals.items():
+        op = UpdateOne(
             {
                 "_id": serving.hourly_id(cust, hour),
                 "$or": [{"last_batch_id": {"$lt": batch_id}}, {"last_batch_id": None}],
@@ -203,16 +206,15 @@ def add_hourly_speed(docs: list[dict[str, Any]], batch_id: int) -> None:
             },
             upsert=True,
         )
-        for (cust, hour), (nb, amount) in totals.items()
-    ]
-    if not ops:
-        return
-    try:
-        serving.db()[serving.HOURLY_SPEED].bulk_write(ops, ordered=False)
-    except BulkWriteError as e:
-        # Trùng khóa: document đã có last_batch_id ≥ batch_id, tức micro-batch đã được cộng
-        if any(err["code"] != 11000 for err in e.details["writeErrors"]):
-            raise
+        by_day[hour.date()].append(op)
+    for day, ops in by_day.items():
+        coll = serving.db()[serving.ensure_hourly(serving.HOURLY_SPEED, day)]
+        try:
+            coll.bulk_write(ops, ordered=False)
+        except BulkWriteError as e:
+            # Trùng khóa: document đã có last_batch_id ≥ batch_id, tức micro-batch đã được cộng
+            if any(err["code"] != 11000 for err in e.details["writeErrors"]):
+                raise
 
 
 def process_source(spark: SparkSession, kafka_rows: DataFrame, source: str, batch_id: int) -> int:

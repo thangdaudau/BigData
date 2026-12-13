@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Iterable, Iterator
-from datetime import datetime
+from datetime import date, datetime
 from functools import cache
 from typing import TYPE_CHECKING, Any
 
@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
 Doc = dict[str, Any]
 
+# Tổng hợp theo giờ: mỗi ngày mô phỏng một collection, tên `<tiền tố>_<ngày>` (hourly_name)
 HOURLY_BATCH = "customer_hourly_batch"
 HOURLY_SPEED = "customer_hourly_speed"
 TERMINAL = "terminal_features"
@@ -37,13 +38,17 @@ LATENCY_BUCKET_SECONDS = 0.1
 # Chỉ số vận hành giữ 30 ngày thật
 METRICS_TTL_SECONDS = 30 * 86400
 
-# Index phủ của truy vấn đọc tổng hợp giờ ở Speed Layer (jobs/speed.py, prior_hourly)
-HOURLY_BATCH_INDEX = [
-    ("customer_id", ASCENDING),
-    ("hour", ASCENDING),
-    ("nb_tx", ASCENDING),
-    ("sum_amount", ASCENDING),
-]
+# Index của collection tổng hợp giờ cho truy vấn đọc ở Speed Layer (jobs/speed.py, prior_hourly).
+# Phần Batch dùng index phủ: MongoDB trả kết quả từ index, không đọc document.
+HOURLY_INDEX = {
+    HOURLY_BATCH: [
+        ("customer_id", ASCENDING),
+        ("hour", ASCENDING),
+        ("nb_tx", ASCENDING),
+        ("sum_amount", ASCENDING),
+    ],
+    HOURLY_SPEED: [("customer_id", ASCENDING), ("hour", ASCENDING)],
+}
 
 BULK_SIZE = 1000
 # Mã lỗi IndexNotFound của MongoDB
@@ -73,15 +78,32 @@ def ensure_ttl_index(coll: Collection[Doc], field: str, seconds: int) -> None:
 
 def ensure_indexes() -> None:
     d = db()
-    d[HOURLY_BATCH].create_index(HOURLY_BATCH_INDEX)
-    d[HOURLY_SPEED].create_index([("customer_id", ASCENDING), ("hour", ASCENDING)])
-    for name in (HOURLY_BATCH, HOURLY_SPEED):
-        d[name].create_index("hour")
     d[TERMINAL].create_index("day")
     d[SCORED].create_index("event_time")
     ensure_ttl_index(d[SCORED], "scored_at", SCORED_TTL_SECONDS)
     for name in (STREAM_PROGRESS, SPEED_LATENCY):
         ensure_ttl_index(d[name], "at", METRICS_TTL_SECONDS)
+
+
+def hourly_name(prefix: str, day: date) -> str:
+    """Collection tổng hợp giờ của ngày `day` (`prefix` là HOURLY_BATCH hoặc HOURLY_SPEED)."""
+    return f"{prefix}_{day:%Y-%m-%d}"
+
+
+def ensure_hourly(prefix: str, day: date) -> str:
+    """Tên collection tổng hợp giờ của ngày `day`, tạo index trước khi ghi."""
+    name = hourly_name(prefix, day)
+    db()[name].create_index(HOURLY_INDEX[prefix])
+    return name
+
+
+def drop_hourly_before(prefix: str, day: date) -> None:
+    """Xóa các collection tổng hợp giờ của mọi ngày trước `day`."""
+    d = db()
+    first = hourly_name(prefix, day)
+    for name in d.list_collection_names(filter={"name": {"$regex": f"^{prefix}_"}}):
+        if name < first:
+            d.drop_collection(name)
 
 
 def hourly_id(customer_id: str, hour: datetime) -> str:

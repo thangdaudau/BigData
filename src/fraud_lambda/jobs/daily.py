@@ -225,8 +225,8 @@ def cleanup(day: int) -> None:
     """Bước 7: cập nhật T_batch rồi dọn dữ liệu cũ theo thứ tự ở mục 3.4."""
     d = serving.db()
     serving.set_t_batch(day)
-    d[serving.HOURLY_SPEED].delete_many({"hour": {"$lt": day_start(day)}})
-    d[serving.HOURLY_BATCH].delete_many({"hour": {"$lt": day_start(day - max(WINDOWS) + 1)}})
+    serving.drop_hourly_before(serving.HOURLY_SPEED, day_start(day))
+    serving.drop_hourly_before(serving.HOURLY_BATCH, day_start(day - max(WINDOWS) + 1))
     d[serving.TERMINAL].delete_many({"day": {"$lt": day_end(day)}})
 
 
@@ -244,10 +244,11 @@ def run_day(spark: SparkSession, day: int) -> None:
     counts = {s: normalize_day(spark, s, day) for s in SOURCES}
     laps("normalize")
 
-    # Bước 3: tổng hợp khách hàng theo giờ của ngày D
+    # Bước 3: tổng hợp khách hàng theo giờ của ngày D vào collection của ngày D
+    hourly_coll = serving.ensure_hourly(serving.HOURLY_BATCH, day_start(day))
     for s in SOURCES:
         hourly = hourly_aggregates(read_silver(spark, s, day, day))
-        serving.write_dataframe(hourly, serving.HOURLY_BATCH, hourly_doc)
+        serving.write_dataframe(hourly, hourly_coll, hourly_doc)
     laps("hourly")
 
     for s in SOURCES:
