@@ -16,6 +16,8 @@ dependencies = [
 
 [dependency-groups]
 dashboard = ["streamlit>=1.40"]
+# Biểu đồ của tools/run_report.py
+report = ["matplotlib>=3.9"]
 dev = [
     "pyspark==4.2.1",
     "pytest>=8",
@@ -40,7 +42,9 @@ target-version = "py310"
 select = ["E", "F", "I", "B", "UP", "SIM"]
 
 [tool.pyright]
-include = ["src", "tests"]
+include = ["src", "tests", "tools"]
+# src mặc định có sẵn khi không đặt extraPaths; tests/test_run_report.py import script trong tools/
+extraPaths = ["src", "tools"]
 pythonVersion = "3.10"
 # Code chạy trong container Linux và trên EC2, kể cả khi soạn trên Windows.
 pythonPlatform = "Linux"
@@ -51,6 +55,7 @@ reportUnknownMemberType = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tools"]
 # Thử nghiệm cần MongoDB chỉ chạy khi gọi rõ: pytest -m integration
 addopts = "-m 'not integration'"
 markers = ["integration: cần MongoDB, LAKE_URI=file://... và MONGO_DB riêng"]

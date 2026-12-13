@@ -577,7 +577,38 @@ Người vận hành vào shell của máy bằng Session Manager của Systems 
 
 **Cấu hình.** Mọi thành phần của ứng dụng dùng chung một image (Spark 4.2.1, connector Kafka, S3A, code trong `src/`) và nhận cấu hình chung từ một ConfigMap: địa chỉ Kafka, tên database, bucket, vùng AWS, `REPLAY_ALPHA`, và image cho các SparkApplication do bộ điều phối tạo. `MONGO_URI` lấy từ Secret do operator MongoDB sinh. Mật khẩu của user `fraud` nằm trong một Secret tạo tay khi dựng cụm, không nằm trong git.
 
+## 6. Thực nghiệm
 
+### 6.1. Quá trình tối ưu
+
+Trước lượt chạy cuối, hệ thống được chạy thử ba lượt trên cùng cụm AWS (mục 5), $\alpha = 382$. Mỗi lượt bắt đầu bằng việc nạp sẵn bronze của ngày 0–29 rồi phát qua Kafka một đoạn ngày tiếp theo:
+
+| Lượt | Phiên bản | Ngày phát qua Kafka |
+| ---- | --------- | ------------------- |
+| 1    | v0.3.1    | 30–59               |
+| 2    | v0.3.2    | 60–69               |
+| 3    | v0.3.3    | 30–39               |
+
+Mỗi lượt có một lần dừng driver của Speed Layer có chủ đích. Các chỉ số đo theo mục 4.2. Bốn vấn đề đo được và cách xử lý:
+
+| # | Vấn đề đo được | Nguyên nhân | Cách xử lý | Kết quả |
+| --- | --- | --- | --- | --- |
+| 1 | Lượt 1: độ trễ đầu-cuối p50 7–27 giây, p95 26–56 giây; Processing Rate 799 giao dịch/giây chỉ nhỉnh hơn Input Rate 788 giao dịch/giây; sau khi dừng driver, mất 25 phút mới đọc hết 30.737 bản tin tồn trên Kafka | Bước đọc tổng hợp giờ từ MongoDB (mục 3.3 bước 2) mất 1,3–4,9 giây mỗi micro-batch (trung vị, nguồn A), vì MongoDB đọc từng document trong collection 5,2 triệu document | Index phủ (`customer_id`, giờ, `nb_tx`, `sum_amount`) trên `customer_hourly_batch`: MongoDB trả kết quả từ index | Lượt 2: bước đó còn 0,12 giây (A) và 0,05 giây (B), trung vị; p50/p95/p99 = 2,1 / 4,3 / 5,2 giây; sau khi dừng driver, ≈ 3 phút độ trễ về mức 3–8 giây |
+| 2 | Lượt 1: tỷ lệ lệch đặc trưng (mục 4.2d) của nguồn A lên 100% rồi giảm dần trong 5–6 ngày, bắt đầu 2 ngày sau mỗi lần huấn luyện (ngày 34, 41) | Khi Tác vụ 2 chạy, executor của Tác vụ 1 phải chờ CPU (tổng CPU các Pod yêu cầu ≈ 10,7 vCPU), Tác vụ 1 mất 465–512 giây, trong khi lúc không có Tác vụ 2 chỉ mất 175–195 giây. Bước tính đặc trưng terminal của ngày $D + 2$ khi đó ở giữa tác vụ nên ghi muộn, Speed Layer điền 0 cho 6 biến terminal | Tính đặc trưng terminal ở bước đầu tiên của Tác vụ 1 (mục 3.2); executor của Speed Layer chỉ xin 0,5 vCPU (tổng ≈ 10,2 vCPU) | Lượt 2: lệch 0,0 ở mọi ngày, kể cả ngày huấn luyện; Tác vụ 1 chạy cùng Tác vụ 2 mất 197–217 giây; đặc trưng terminal sẵn sàng ≈ 95 giây sau khi ngày đóng, hạn 196 giây |
+| 3 | Lượt 1: Speed Layer đếm một số giao dịch hai lần, tỷ lệ lệch 0,0003 (A) và 0,0037 (B) ở ngày 2018-05-04 | Bộ phát lại khởi động lại thì gửi lại các sự kiện sau lần lưu tiến độ cuối; silver loại được 33 (A) và 303 (B) bản ghi lặp, nhưng Speed Layer chấm và cộng chúng thêm lần nữa | Speed Layer bỏ `tx_id` trùng trong micro-batch và bỏ giao dịch đã có trong `scored_transactions` từ micro-batch trước (mục 3.3 bước 1) | Lượt 2: 3 giao dịch được gửi 2 lần; Speed Layer không chấm lại, `customer_hourly_speed` giữ `nb_tx` = 1 |
+| 4 | Lượt 2: Tác vụ 1 mất 171–217 giây trên 226 giây mỗi ngày mô phỏng (76–96%) | Ghi tổng hợp giờ của một ngày (≈ 170 nghìn document) mất 32–47 giây và xóa tổng hợp giờ của ngày cũ mất 23–48 giây, vì cả hai thao tác cập nhật từng document và từng index trong một collection 5,2 triệu document | Mỗi ngày mô phỏng một collection tổng hợp giờ; dọn dẹp xóa nguyên collection (mục 3.4) | Lượt 3: ghi 19–21 giây, xóa 2 giây; Tác vụ 1 mất 124–147 giây (55–65% của 226 giây). Speed Layer đọc tổng hợp giờ từ 31 collection song song mất 0,12 giây (A) và 0,09 giây (B), trung vị |
+
+Trước khi áp cách xử lý của vấn đề 4, hai cách lưu được so trên máy cá nhân với dữ liệu 30 ngày thật (≈ 5,16 triệu document, MongoDB 7.0.14, giới hạn bộ nhớ 2 GiB):
+
+| Thao tác | Một collection | Mỗi ngày một collection |
+| --- | --- | --- |
+| Ghi một ngày | 90–115 giây | 11–15 giây |
+| Xóa một ngày | 113–117 giây | 0,04–0,06 giây |
+| Đọc tổng hợp giờ cho một micro-batch (≈ 58 nghìn dòng) | 0,149 giây | 0,176 giây (8 luồng song song) |
+
+### 6.2. Lượt chạy cuối
+
+Lượt chạy cuối phát đủ 183 ngày theo kế hoạch ở `notes/final-run-plan.md`; kết quả điền sau lượt chạy.
 
 ## Tham khảo
 

@@ -54,7 +54,9 @@ kubernetes/              Manifest trên cụm, Argo CD áp từ git (kubernetes/
 .kube-linter.yaml        Quy tắc kiểm tra manifest
 .github/workflows/ci.yml CI (chương 9)
 notes/summary.md         Thiết kế chi tiết, bản nháp báo cáo
-reports/                 Template slide trình bày
+notes/final-run-plan.md  Kế hoạch lượt chạy cuối trên AWS: thiết lập, tình huống lỗi, cách tính chỉ số
+tools/                   Script thu số liệu và tính chỉ số của lượt chạy (notes/final-run-plan.md mục 8)
+reports/                 Template slide trình bày, kết quả lượt chạy cuối
 pyproject.toml, uv.lock  Dependency, cấu hình ruff, pyright, pytest
 ```
 
