@@ -99,9 +99,10 @@ progress = frame(
 )
 if not progress.empty:
     st.subheader("Thông lượng theo truy vấn (bản ghi/giây)")
-    st.line_chart(progress.pivot_table(index="at", columns="name", values="process_rate"))
+    # Mỗi truy vấn một đường nối các điểm của riêng nó (bronze ghi tiến trình thưa hơn speed)
+    st.line_chart(progress, x="at", y="process_rate", color="name")
     st.subheader("Số bản ghi còn tồn trên Kafka sau mỗi micro-batch")
-    st.line_chart(progress.pivot_table(index="at", columns="name", values="offsets_behind"))
+    st.line_chart(progress, x="at", y="offsets_behind", color="name")
 st.subheader("Chất lượng tích hợp và nhất quán đặc trưng")
 st.dataframe(
     frame(list(db[serving.DAILY_METRICS].find({}, {"_id": 0}).sort("day", -1))), hide_index=True
