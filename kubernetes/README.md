@@ -61,7 +61,7 @@ Mọi thành phần của ứng dụng dùng chung image `daudaucsffdd654/fraud-
 
 | Thành phần | Tài nguyên | Việc |
 |---|---|---|
-| Speed Layer | SparkApplication `stream` | Chạy liên tục `jobs/stream.py`: 3 truy vấn ghi bronze và truy vấn chấm điểm; Spark Operator dựng lại driver khi driver dừng |
+| Speed Layer | SparkApplication `stream` | Chạy liên tục `jobs/stream.py`: 3 truy vấn ghi bronze và truy vấn chấm điểm; driver thoát khi một truy vấn dừng hoặc JVM hết heap, Spark Operator dựng lại driver |
 | Bộ điều phối | Deployment `orchestrator` | Tạo SparkApplication `daily-<ngày>-...` cho từng ngày đã đóng và `train-<ngày>-...` mỗi 7 ngày, theo dõi tới khi xong; Spark Operator xóa mỗi SparkApplication 1 giờ sau khi xong |
 | Dashboard | Deployment + Service `dashboard` | Streamlit đọc MongoDB, cổng 8501 |
 

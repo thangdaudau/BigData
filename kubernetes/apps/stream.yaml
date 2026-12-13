@@ -19,6 +19,8 @@ spec:
   driver:
     cores: 1
     memory: 4g
+    # Hết heap thì JVM thoát ngay để Spark Operator dựng lại driver
+    javaOptions: -XX:+ExitOnOutOfMemoryError
     serviceAccount: spark-operator-spark
     envFrom:
       - configMapRef:

@@ -50,12 +50,15 @@ from fraud_lambda.schema import (
 # từ Mongo đều gom về một partition, phép nhóm và phép nối khỏi chia lại dữ liệu (shuffle) và
 # khỏi broadcast (mỗi lần broadcast là một job riêng). AQE tắt vì kế hoạch AQE không mang theo
 # thông tin "một partition" sang bước sau. Whole-stage codegen tắt: với vài nghìn dòng, biên
-# dịch mã sinh ra cho từng kế hoạch tốn hơn phần tính toán nó tiết kiệm được.
+# dịch mã sinh ra cho từng kế hoạch tốn hơn phần tính toán nó tiết kiệm được. Bảng tra dựng từ
+# Arrow (local_frame) luôn đi qua RDD, executor mới giải mã: driver chỉ giữ các lô Arrow, không
+# chép bảng thành từng dòng trong mỗi kế hoạch dùng tới nó.
 SPEED_SQL_CONF = {
     "spark.sql.adaptive.enabled": "false",
     "spark.sql.autoBroadcastJoinThreshold": "-1",
     "spark.sql.shuffle.partitions": "1",
     "spark.sql.codegen.wholeStage": "false",
+    "spark.sql.execution.arrow.localRelationThreshold": "0",
 }
 
 PRIOR_SCHEMA = StructType(

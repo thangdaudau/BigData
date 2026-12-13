@@ -19,7 +19,7 @@ Mọi giá trị dưới đây là giá trị mặc định đang có trong repo
 
 | Hạng mục | Giá trị | Nơi quy định |
 |---|---|---|
-| Phiên bản | Image `fraud-lambda:0.3.3` (tag git `v0.3.3`); máy phát cài bộ phát lại từ cùng tag (`-var replay_git_ref=v0.3.3`) | `kubernetes/apps/kustomization.yaml`, `aws/variables.tf` |
+| Phiên bản | Image `fraud-lambda:0.3.4` (tag git `v0.3.4`); máy phát cài bộ phát lại từ cùng tag (`-var replay_git_ref=v0.3.4`) | `kubernetes/apps/kustomization.yaml`, `aws/variables.tf` |
 | Máy | 4 máy `m7i.xlarge` on-demand (cụm k3s, 16 vCPU, 64 GiB), 2 máy phát `c7i.large` spot, vùng `ap-southeast-1` | `notes/summary.md` mục 5.1 |
 | Thành phần trong cụm | Kafka 4.3.2 (3 node, 3 partition mỗi topic, 3 bản sao), MongoDB 7.0.14 (replica set 3 thành viên), Spark 4.2.1 | `notes/summary.md` mục 5.2 |
 | Tài nguyên Spark | `stream`: driver 1 core, 2 executor × 2 core; mỗi lần Tác vụ 1 hoặc Tác vụ 2: driver 1 core, 2 executor × 1 core | `notes/summary.md` mục 5.2 |
@@ -34,7 +34,7 @@ Ngày cuối (182) không đóng (`notes/summary.md` mục 3.1), nên Batch Laye
 
 Phiên `aws login` chỉ sống ≈ 12 giờ, ngắn hơn lượt chạy, nên mọi lệnh AWS của lượt chạy dùng access key của user IAM vận hành. Trước khi dựng: tắt các chương trình nặng trên máy cá nhân (máy giữ đường chuyển tiếp cổng tới cụm suốt lượt chạy). Lượt chạy bắt đầu buổi sáng để các tình huống lỗi ở mục 4 rơi vào ban ngày.
 
-Dựng và kiểm tra theo `README.md` mục 8.2–8.5, với `terraform -chdir=aws apply -var replay_git_ref=v0.3.3`. Dữ liệu chỉ đưa lên `replay-input/` (mục 8.6) sau khi `stream` đã ở trạng thái `RUNNING`, để Speed Layer không bắt đầu bằng một khối tồn đọng trên Kafka.
+Dựng và kiểm tra theo `README.md` mục 8.2–8.5, với `terraform -chdir=aws apply -var replay_git_ref=v0.3.4`. Dữ liệu chỉ đưa lên `replay-input/` (mục 8.6) sau khi `stream` đã ở trạng thái `RUNNING`, để Speed Layer không bắt đầu bằng một khối tồn đọng trên Kafka.
 
 **T0** là thời điểm bộ phát lại bắt đầu phát, lấy từ dòng "Phát từ …" trong log của bộ phát lại trên từng máy phát (mục 8). Mốc của lượt chạy tính theo T0:
 
