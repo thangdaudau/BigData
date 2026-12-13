@@ -14,6 +14,7 @@ from fraud_lambda.features import (
     terminal_features,
     time_features,
 )
+from fraud_lambda.jobs.speed import PRIOR_SCHEMA, merge_prior
 from fraud_lambda.schema import CUSTOMER_FEATURES, TERMINAL_FEATURES
 
 TX_SCHEMA = "tx_id string, customer_id string, event_time timestamp, amount double"
@@ -66,6 +67,36 @@ def test_customer_features_match_brute_force(spark: SparkSession) -> None:
         want = brute_force(rows, tx_id)
         for name in CUSTOMER_FEATURES:
             assert feats[name] == pytest.approx(want[name]), (tx_id, name)
+
+
+def test_merged_prior_gives_same_features(spark: SparkSession) -> None:
+    """Speed Layer gộp tổng hợp giờ (merge_prior) trước khi tính đặc trưng: kết quả không đổi."""
+    rows = random_tx(35, 3000, seed=2)
+    micro = rows[-40:]  # micro-batch: 40 giao dịch cuối, trải qua vài giờ
+    start = micro[0][2]
+    prior_rows = [
+        r.asDict()
+        for r in hourly_aggregates(
+            spark.createDataFrame([r for r in rows if r[2] < start], TX_SCHEMA)
+        ).collect()
+    ]
+    tx_hours: dict[str, list[datetime]] = {}
+    for _, cust, t, _ in micro:
+        tx_hours.setdefault(cust, []).append(t.replace(minute=0, second=0))
+    merged = merge_prior(prior_rows, {c: sorted(set(h)) for c, h in tx_hours.items()})
+    assert len(merged) < len(prior_rows) / 10
+
+    def frame(prior: list[dict[str, Any]]) -> DataFrame:
+        cols = PRIOR_SCHEMA.fieldNames()
+        return spark.createDataFrame([tuple(r[c] for c in cols) for r in prior], PRIOR_SCHEMA)
+
+    tx = spark.createDataFrame(micro, TX_SCHEMA)
+    want = features_by_id(customer_features(tx, frame(prior_rows)))
+    got = features_by_id(customer_features(tx, frame(merged)))
+    assert got.keys() == want.keys()
+    for tx_id, feats in want.items():
+        for name in CUSTOMER_FEATURES:
+            assert got[tx_id][name] == pytest.approx(feats[name], rel=1e-9), (tx_id, name)
 
 
 def test_batch_and_speed_give_same_features(spark: SparkSession) -> None:

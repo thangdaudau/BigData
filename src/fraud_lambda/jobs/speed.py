@@ -35,6 +35,7 @@ from fraud_lambda.config import (
     TOPIC_A,
     TOPIC_B,
     TX_TOPIC,
+    WINDOWS,
     day_end,
 )
 from fraud_lambda.features import MAX_WINDOW_HOURS, build_features
@@ -120,6 +121,39 @@ def local_frame(spark: SparkSession, rows: list[dict[str, Any]], schema: StructT
     arrow_schema = pa.schema([(f.name, ARROW_TYPES[f.dataType.simpleString()]) for f in schema])
     table = pa.Table.from_pylist(rows, schema=arrow_schema)
     return spark.createDataFrame(table, schema).coalesce(1)
+
+
+def merge_prior(
+    rows: list[dict[str, Any]], tx_hours: dict[str, list[datetime]]
+) -> list[dict[str, Any]]:
+    """Gộp tổng hợp giờ trước khi tính đặc trưng khách hàng.
+
+    `tx_hours`: các giờ có giao dịch của từng khách trong micro-batch. Với mỗi giờ h, các mốc
+    h − (24n − 1) của cửa sổ n ngày chia trục thời gian thành các khoảng; mọi dòng cùng khách
+    nằm trong cùng những cửa sổ (xét mọi giờ h) được cộng thành một dòng, đặt ở giờ của dòng
+    đầu tiên trong nhóm. customer_features chỉ dùng tổng các dòng trong từng cửa sổ nên cho kết
+    quả như với `rows`; dòng ngoài mọi cửa sổ bị bỏ. Một khách có một giờ giao dịch còn tối đa
+    3 dòng (số cửa sổ), thay vì một dòng cho mỗi giờ có giao dịch trong 30 ngày.
+    """
+    spans = [timedelta(hours=24 * n - 1) for n in WINDOWS]
+    groups: dict[tuple[str, tuple[bool, ...]], dict[str, Any]] = {}
+    for r in rows:
+        cust, hour = r["customer_id"], r["hour"]
+        key = tuple(h - s <= hour <= h for h in tx_hours[cust] for s in spans)
+        if not any(key):
+            continue
+        group = groups.get((cust, key))
+        if group is None:
+            groups[(cust, key)] = {
+                "customer_id": cust,
+                "hour": hour,
+                "nb_tx": r["nb_tx"],
+                "sum_amount": r["sum_amount"],
+            }
+        else:
+            group["nb_tx"] += r["nb_tx"]
+            group["sum_amount"] += r["sum_amount"]
+    return list(groups.values())
 
 
 def without_batch(doc: dict[str, Any], batch_id: int) -> dict[str, Any] | None:
@@ -252,7 +286,11 @@ def score_source(spark: SparkSession, tx: DataFrame, source: str, batch_id: int)
     customers = list({r["customer_id"] for r in keys})
     prior_rows = prior_hourly(customers, min(hours), max(hours), batch_id)
     laps("prior_mongo")
-    prior = local_frame(spark, prior_rows, PRIOR_SCHEMA)
+    tx_hours: dict[str, set[datetime]] = defaultdict(set)
+    for r in keys:
+        tx_hours[r["customer_id"]].add(r["hour"])
+    merged = merge_prior(prior_rows, {c: sorted(h) for c, h in tx_hours.items()})
+    prior = local_frame(spark, merged, PRIOR_SCHEMA)
     terminal = None
     if source == "A":
         terminal = terminal_lookup(spark, list({(r["terminal_id"], r["day"]) for r in keys}))
@@ -280,6 +318,7 @@ def score_source(spark: SparkSession, tx: DataFrame, source: str, batch_id: int)
         "steps": laps.steps,
         "n_customers": len(customers),
         "n_prior": len(prior_rows),
+        "n_prior_merged": len(merged),
         "n_seen": len(seen),
     }
     serving.record_latency(batch_id, source, now, latencies, stats)

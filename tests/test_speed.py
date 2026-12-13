@@ -1,11 +1,57 @@
-from datetime import datetime
+from datetime import datetime, timedelta
+from typing import Any
 
 import pytest
 
-from fraud_lambda.jobs.speed import without_batch
+from fraud_lambda.jobs.speed import merge_prior, without_batch
 from fraud_lambda.serving import Laps
 
 HOUR = datetime(2018, 5, 1, 10)
+
+
+def window_sums(rows: list[dict[str, Any]], cust: str, h: datetime) -> list[tuple[int, float]]:
+    """(số giao dịch, tổng tiền) của khách trong cửa sổ 1, 7, 30 ngày kết thúc ở giờ `h`."""
+    out: list[tuple[int, float]] = []
+    for n in (1, 7, 30):
+        win = [
+            r
+            for r in rows
+            if r["customer_id"] == cust and h - timedelta(hours=24 * n - 1) <= r["hour"] <= h
+        ]
+        out.append((sum(r["nb_tx"] for r in win), sum(r["sum_amount"] for r in win)))
+    return out
+
+
+def test_merge_prior_keeps_every_window_sum() -> None:
+    # Khách c1 có giao dịch ở giờ HOUR và HOUR + 2 trong micro-batch; tổng hợp giờ của c1 mỗi 5 giờ
+    # trong 40 ngày trước, thêm một giờ giữa hai giờ giao dịch. Khách c2 chỉ có giờ HOUR.
+    rows: list[dict[str, Any]] = [
+        {
+            "customer_id": c,
+            "hour": HOUR - timedelta(hours=k),
+            "nb_tx": k % 3 + 1,
+            "sum_amount": 1.5 * k,
+        }
+        for c in ("c1", "c2")
+        for k in range(0, 40 * 24, 5)
+    ]
+    rows.append(
+        {"customer_id": "c1", "hour": HOUR + timedelta(hours=1), "nb_tx": 2, "sum_amount": 7.0}
+    )
+    tx_hours = {"c1": [HOUR, HOUR + timedelta(hours=2)], "c2": [HOUR]}
+
+    merged = merge_prior(rows, tx_hours)
+
+    for cust, hours in tx_hours.items():
+        for h in hours:
+            got = window_sums(merged, cust, h)
+            want = window_sums(rows, cust, h)
+            assert [g[0] for g in got] == [w[0] for w in want], (cust, h)
+            assert [g[1] for g in got] == pytest.approx([w[1] for w in want]), (cust, h)
+    # c2 (một giờ giao dịch): 3 khoảng giữa các mốc cửa sổ; dòng ngoài mọi cửa sổ bị bỏ
+    assert sum(r["customer_id"] == "c2" for r in merged) == 3
+    assert sum(r["customer_id"] == "c1" for r in merged) <= 7
+    assert all(set(r) == {"customer_id", "hour", "nb_tx", "sum_amount"} for r in merged)
 
 
 def test_replayed_batch_does_not_count_itself() -> None:
