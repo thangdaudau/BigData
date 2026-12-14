@@ -429,7 +429,7 @@ Toàn bộ lượt chạy kéo dài ≈ 11 giờ 30 phút thật, nên mọi th�
 
 - **Giao dịch đến trễ**: trạng thái theo khách hàng nằm trong MongoDB, Spark không giữ trạng thái nào. Giao dịch đến trễ vẫn được chấm điểm và cộng vào đúng giờ của nó.
 
-- **Độ trễ mục tiêu**: 1–2 giây từ Kafka đến lúc có điểm, đo theo mục 4.2. Lượt đo trên cụm AWS (code ở commit `3d80254`, phát lại 2 ngày ở $\alpha = 382$, có mô hình, 357.181 giao dịch): p50/p95/p99 = 1,3 / 1,9 / 4,5 giây, micro-batch trung vị 1,19 giây; bỏ 90 giây khởi động đầu thì p99 = 2,0 giây.
+- **Độ trễ mục tiêu**: 1–2 giây từ Kafka đến lúc có điểm, đo theo mục 4.2. Ở lượt chạy cuối (mục 6.2), phiên bản hiện tại chạy ngày mô phỏng 154–182 trên cụm AWS, $\alpha = 382$: p50/p95/p99 = 1,6 / 2,6 / 3,3 giây, không tính các khoảng hồi phục sau lỗi; trong các giờ nhiều giao dịch nhất, p99 ≤ 4,7 giây.
 
 ### 3.4. Serving Layer (MongoDB)
 
@@ -567,7 +567,7 @@ Người vận hành vào shell của máy bằng Session Manager của Systems 
 
 | Thành phần                    | Tài nguyên Kubernetes                                  | Cấu hình                                                                                                                                                                                                                                      |
 | ----------------------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Kafka                         | `Kafka`, `KafkaNodePool`, 3 `KafkaTopic` (Strimzi)     | Kafka 4.3.2, 3 node, mỗi node vừa là broker vừa là controller (quản lý metadata của cụm theo giao thức KRaft), listener trong cụm `fraud-kafka-kafka-bootstrap:9092`; listener cho máy phát ngoài cụm kiểu NodePort quảng bá IP riêng của máy chứa broker, cổng cố định 32100 (bootstrap) và 32000–32002 (3 broker); topic chỉ tạo qua `KafkaTopic`; mỗi partition có 3 bản sao, ghi thành công khi ít nhất 2 bản sao đã nhận (`min.insync.replicas = 2`); mỗi node 50 GiB đĩa |
+| Kafka                         | `Kafka`, `KafkaNodePool`, 3 `KafkaTopic` (Strimzi)     | Kafka 4.3.2, 3 node, mỗi node vừa là broker vừa là controller (quản lý metadata của cụm theo giao thức KRaft), listener trong cụm `fraud-kafka-kafka-bootstrap:9092`; listener cho máy phát ngoài cụm kiểu NodePort quảng bá IP riêng của máy chứa broker, cổng cố định 32100 (bootstrap) và 32000–32002 (3 broker); topic chỉ tạo qua `KafkaTopic`; mỗi partition có 3 bản sao, `min.insync.replicas = 2`; bộ phát lại ghi với `acks=1` (bản tin được xác nhận khi leader của partition đã ghi) và không gửi lại bản tin gửi lỗi; mỗi node 50 GiB đĩa |
 | MongoDB                       | `MongoDBCommunity`                                     | MongoDB 7.0.14, replica set 3 thành viên, xác thực bằng mật khẩu (SCRAM), user `fraud` đọc ghi database `fraud`; operator sinh Secret chứa chuỗi kết nối                                                                                                     |
 | Luồng streaming (mục 3.1, 3.3) | SparkApplication `stream`                             | Chạy liên tục `jobs/stream.py`; driver thoát khi một truy vấn dừng hoặc JVM hết heap, Spark Operator dựng lại driver. Driver 1 core, 2 executor × 2 core                                                                                                                    |
 | Bộ điều phối (mục 3)          | Deployment `orchestrator`, 1 Pod                       | Tạo một SparkApplication cho mỗi lần chạy Tác vụ 1 hoặc Tác vụ 2 (driver 1 core, 2 executor × 1 core) và theo dõi tới khi xong; Spark Operator xóa SparkApplication 1 giờ sau khi kết thúc. Khi khởi động, xóa các SparkApplication còn sót từ lần chạy trước |
@@ -610,11 +610,81 @@ Trước khi áp cách xử lý của vấn đề 4, hai cách lưu được so 
 
 ### 6.2. Lượt chạy cuối
 
-Lượt chạy cuối phát đủ 183 ngày theo kế hoạch ở `notes/final-run-plan.md`; kết quả điền sau lượt chạy.
+Lượt chạy cuối phát đủ 183 ngày theo kế hoạch ở `notes/final-run-plan.md`, trên cụm ở mục 5, $\alpha = 382$ (1 ngày mô phỏng ≈ 226 giây thật), bắt đầu từ Data Lake và MongoDB rỗng. Bộ phát lại bắt đầu lúc 16:22 UTC ngày 2026-12-13 và phát xong ngày 182 lúc 04:07 UTC ngày 2026-12-14; Tác vụ 1 của ngày 181 xong lúc 04:07, Tác vụ 2 của ngày 181 lúc 04:22. Số liệu đầy đủ ở `reports/final-run/report.md`, do `tools/run_report.py` tính theo mục 5 của kế hoạch. Giờ dưới đây là giờ UTC.
+
+**Phiên bản của Speed Layer.** Speed Layer được sửa trong lúc chạy. Mỗi lần ra phiên bản, Argo CD triển khai image mới, driver của Speed Layer và bộ điều phối chạy lại (D1–D5 ở bảng lỗi dưới đây). Độ trễ đầu-cuối (mục 4.2b) của từng phiên bản, không tính các khoảng hồi phục sau lỗi:
+
+| Phiên bản | Giờ | Ngày mô phỏng (≈) | Thay đổi | Giao dịch mỗi micro-batch mỗi nguồn (trung vị) | p50 / p95 / p99 (giây) |
+| --- | --- | --- | --- | --- | --- |
+| v0.3.4 | 16:22–17:13 | 0–13 | Mỗi micro-batch xử lý trong một partition; driver đọc tổng hợp giờ từ MongoDB, ghi `$inc`. Chưa có mô hình (mô hình đầu tiên ở ngày 27), chưa đủ 30 ngày lịch sử | 407 | 1,2 / 2,0 / 2,3 |
+| v0.3.5 | 17:13–23:15 | 13–109 | Gộp tổng hợp giờ theo cửa sổ trước khi đưa vào Spark (mục 6.1, vấn đề 5) | 583 | 1,8 / 3,4 / 4,4 |
+| v0.3.6 | 23:15–00:46 | 109–133 | Chỉ sửa dashboard | 686 | 1,9 / 3,3 / 4,0 |
+| v0.3.7 | 00:46–01:24 | 133–143 | Chia micro-batch theo mã khách thành 4 partition (bằng tổng số core executor); mỗi task tự tra MongoDB và tự ghi; đặc trưng khách hàng vẫn tính bằng hàm Spark dùng chung với Batch Layer | 1.174 | 3,9 / 9,1 / 16,6 |
+| v0.3.8 | 01:24–02:03 | 143–154 | Chia theo mã khách một lần cho cả micro-batch | 1.070 | 3,6 / 5,8 / 13,2 |
+| v0.3.9 | 02:03–04:07 | 154–182 | Task tính đặc trưng khách hàng bằng Python trong `mapInArrow` (mục 3.3) | 524 | 1,6 / 2,6 / 3,3 |
+
+Ở v0.3.7 và v0.3.8, mỗi micro-batch driver dựng lại kế hoạch truy vấn của hàm tính đặc trưng dùng chung với Batch Layer: ≈ 750 lệnh gọi từ Python sang JVM của driver qua py4j (cầu nối giữa tiến trình Python và JVM), ≈ 1 giây mỗi micro-batch. Micro-batch xử lý chậm hơn nên gom nhiều giao dịch hơn (1.174 so với 686 giao dịch ở v0.3.6). Ở v0.3.9 kế hoạch chỉ còn vài phép biến đổi: trung vị mỗi micro-batch mỗi nguồn, driver dựng kế hoạch mất 0,07 giây, chạy job trên executor mất 0,71 giây. Trong các giờ mô phỏng nhiều giao dịch nhất (11–15 giờ), v0.3.9 có p95 ≤ 2,9 giây, p99 ≤ 4,7 giây.
+
+**Thông lượng.** Speed Layer xử lý 32.704.383 giao dịch trong 24.832 micro-batch có dữ liệu. Input Rate trung bình 773 giao dịch/giây, Processing Rate 794 giao dịch/giây (mục 4.2a). Consumer lag trung vị 0 bản tin, lớn nhất 18.098 bản tin (sau một lần driver chạy lại). Năng lực tối đa, tính trên 111 micro-batch đọc phần tồn trên Kafka (từ 5.000 bản tin trở lên), là 1.549 giao dịch/giây, bằng 1,24 lần tải cao điểm 1.246 giao dịch/giây (mục 2.3). Cả lượt, kể cả các khoảng hồi phục và v0.3.7–0.3.8, p50/p95/p99 = 1,9 / 5,2 / 58,2 giây.
+
+**Lỗi và hồi phục.** Thời gian hồi phục tính từ lúc gây lỗi đến khi độ trễ p99 của từng micro-batch trở về dưới phân vị 95 của nó trong 1 giờ trước lỗi (mục 5.2 của kế hoạch). Ngoài L1–L6 của kế hoạch, lượt chạy có thêm L7 (lặp lại L5 trên v0.3.9) và 5 lần AWS thu hồi máy phát spot (SP1–SP5).
+
+| Lỗi | Giờ | Tình huống | Diễn biến | Độ trễ lớn nhất (giây) | Hồi phục (giây) |
+| --- | --- | --- | --- | --- | --- |
+| D1–D5 | 17:12, 23:14, 00:46, 01:24, 02:02 | Triển khai phiên bản mới | Driver của Speed Layer chạy lại, micro-batch đầu tiên đọc phần tồn (tới 20.000 bản tin) | 74–126 | 113–213; D3 1.445 (độ trễ của v0.3.7 cao hơn mức trước lỗi) |
+| L1 | 19:15 | Xóa Pod driver của Speed Layer | Spark Operator dựng lại driver, các truy vấn đọc tiếp từ checkpoint; micro-batch đầu đọc 9.912 bản tin tồn | 35 | 57 |
+| L2 | 20:32 | Xóa Pod bộ điều phối khi Tác vụ 1 của ngày 65 đang chạy | Pod mới xóa SparkApplication còn sót, chạy lại từ `T_batch`; Speed Layer không bị ảnh hưởng | 7 | – |
+| L3 | 21:46 | Xóa Pod một broker Kafka | Máy phát và Spark tiếp tục ghi, đọc; mất 1–7 giao dịch mỗi nguồn (xem phần không mất giao dịch) | 7 | – |
+| L4 | 23:03 | Xóa Pod primary của MongoDB | Replica set bầu primary mới, các thành phần ghi tiếp | 5 | 140 |
+| L5 | 00:29 | Dừng một máy worker 10 phút | Máy chứa một broker Kafka, một thành viên MongoDB và bản duy nhất của webhook của Spark Operator (dịch vụ kiểm tra và điền cấu hình cho mỗi SparkApplication được tạo). Trong 10 phút, mọi lệnh tạo SparkApplication bị trả lỗi 500, bộ điều phối khởi động lại 6 lần tới khi máy chạy lại; Tác vụ 1 của các ngày 128–131 bị dồn lại; driver Tác vụ 2 của ngày 125 nằm trên máy đó nên nguồn B không có phiên bản `day125` | 26 | 52 |
+| L6 | 01:53 | Dừng máy phát A 2 phút | Máy phát A phát tiếp từ file tiến độ; ngày chỉ đóng khi mốc của cả hai nguồn qua | – | 0 |
+| SP1–SP4 | 21:52, 22:08, 03:17, 03:31 | AWS thu hồi máy phát spot (SP1–SP3: máy A; SP4: cả hai máy) | Máy chạy lại sau 39–171 giây, bộ phát lại phát tiếp từ file tiến độ | 16 | 8, –, 116, 309 |
+| L7 | 03:25 | Dừng máy worker của L5 10 phút, trên v0.3.9 | Máy chứa một executor của Speed Layer. Spark nhận ra mất executor sau 92 giây; tới khi máy chạy lại, Speed Layer chạy với một executor (2 core) | 130 | 158 |
+| SP5, R1 | 03:46, 03:52 | AWS thu hồi cả hai máy phát; vùng sẵn sàng `ap-southeast-1a` hết chỗ cho `c7i.large` spot | Hủy yêu cầu spot, chạy bộ phát lại của cả hai nguồn trên máy control plane, phát tiếp từ giao dịch đã chấm muộn nhất của mỗi nguồn | 6 | 10 |
+
+Ở L2, L3, SP2 không có đỉnh độ trễ: độ trễ lớn nhất trong 1 giờ sau lỗi (≤ 7 giây) ngang mức trước lỗi. Ở L6, độ trễ p99 không vượt mức trước lỗi. Lúc L7, mỗi micro-batch 500–1.000 giao dịch, một executor (2 partition mỗi nguồn) cho p50 1,2–1,5 giây, hai executor (4 partition) cho 1,5–1,7 giây. Bộ phát lại chạy lại thì phát tiếp từ thời gian mô phỏng đã lưu, không phát dồn phần thời gian đã dừng: mỗi phút dừng làm nguồn đó đi sau ≈ 6,4 giờ mô phỏng.
+
+**Batch Layer.** Tác vụ 1 của 182 ngày (0–181) đều xong. Ở 83 ngày có log bộ điều phối, thời gian cả tác vụ (gồm khởi động Pod) lớn nhất 193 giây (ngày 168), hạn 226 giây; đặc trưng terminal sẵn sàng muộn nhất 105 giây sau khi ngày đóng (ngày 170), hạn 196 giây. Thời gian trong driver (`batch_seconds`, nguồn B) tăng từ 60 giây ở ngày 0 lên 132–164 giây từ ngày 150, theo lượng lịch sử đọc cho đặc trưng terminal và đặc trưng khách hàng. Ở mọi (ngày, nguồn), số bản ghi bronze bằng silver cộng quarantine cộng bản tin lặp; 6 ngày có bản tin lặp (49–398 bản ghi) sau các lần máy phát chạy lại, silver đã loại hết.
+
+**Nhất quán đặc trưng** (mục 4.2d). Tỷ lệ lệch bằng 0 ở mọi (ngày, nguồn) đã so, trừ nguồn A ngày 130–133: 100%, 98%, 65%, 10% số giao dịch của ngày. Đó là các ngày Speed Layer chấm điểm trong lúc L5 chặn Tác vụ 1: đặc trưng terminal của các ngày này được ghi muộn, Speed Layer điền 0 cho 6 biến terminal (nguồn B không có đặc trưng terminal, lệch 0 ở cùng các ngày). Ở L7, webhook không nằm trên máy bị dừng, ngày 170–175 lệch 0. `scored_transactions` giữ giao dịch 678 giây thật (3 ngày mô phỏng). Khi ngày đóng muộn vì một nguồn đi sau nguồn kia (máy phát dừng) hoặc Tác vụ 1 bị dồn lại, một phần giao dịch đã hết hạn trước khi Tác vụ 1 so: ở 24 (nguồn, ngày) từ ngày 128, số giao dịch được so ít hơn số giao dịch silver, 4 ngày của nguồn B không còn giao dịch nào để so.
+
+**Không mất giao dịch.** 351 trên 364 (nguồn, ngày) khớp từng giao dịch với dữ liệu đã phát. 12 (nguồn, ngày) thiếu 1–16 giao dịch, tổng 61 giao dịch, đều là các ngày mô phỏng đang phát lúc một broker dừng hoặc gia nhập lại (L3, L5, L7). Bộ phát lại dùng thư viện kafka-python, ghi với `acks=1`, không gửi lại (`retries = 0`) và không kiểm kết quả từng lệnh gửi: bản tin gửi lỗi khi broker dừng hoặc khi partition đổi leader bị bỏ qua, còn file tiến độ vẫn ghi qua thời điểm đó. (B, ngày 2018-09-28) thiếu 11 giao dịch: ở R1, mốc phát tiếp lấy theo giao dịch đã chấm muộn nhất, vì file tiến độ nằm trên ổ của máy phát đã dừng. Số bản ghi nhãn ở bronze khớp số giao dịch gian lận 7 ngày trước ở 172 trên 176 ngày; 4 ngày còn lại thừa 1–5 bản ghi do máy phát gửi lại sau khi chạy lại, Tác vụ 2 gộp nhãn theo `tx_id` nên không đếm trùng.
+
+**Mô hình.** 45 phiên bản: 23 của nguồn A, 22 của nguồn B (thiếu `day125` do L5). Nguồn A: PR-AUC 0,32 ở `day027`, 0,58–0,63 từ `day055`; CP@100 0,96–0,99 từ `day062`. Nguồn B: PR-AUC 0,986–0,988, CP@100 = 1 ở mọi phiên bản. Thời gian huấn luyện tăng theo tập huấn luyện tới khi tập đủ 60 ngày (từ `day083`, ≈ 5,8 triệu dòng ở A, ≈ 4,9 triệu dòng ở B): 98 → 335–444 giây (A), 107 → 438–586 giây (B).
+
+**Tài nguyên.** CPU trung bình của 4 máy cụm 25–43%, lớn nhất 86% (CloudWatch, chu kỳ 5 phút); 2 máy phát 6–8%. Theo `kubectl top` mỗi 60 giây (trung vị / lớn nhất): driver Speed Layer 0,74 / 1,55 vCPU và 2.361 / 3.862 MiB; executor Speed Layer 0,43 / 2,91 vCPU và 2.473 / 2.850 MiB; mỗi Pod Kafka 0,08 / 1,24 vCPU và 1.212 / 1.310 MiB; mỗi Pod MongoDB 0,37 / 2,03 vCPU và 950 / 1.255 MiB.
+
+**Dữ liệu tích lũy.** So lúc `T_batch` = 60 và lúc `T_batch` = 181:
+
+| Dữ liệu | `T_batch` = 60 | `T_batch` = 181 |
+| --- | --- | --- |
+| S3 bronze (`tx_a`, `tx_b`, `fraud_labels`) | 368 MiB | 1.095 MiB |
+| S3 silver | 294 MiB | 880 MiB |
+| S3 gold (đặc trưng, mô hình) | 579 MiB | 1.777 MiB |
+| MongoDB `customer_hourly_batch_*`, `customer_hourly_speed_*` | 30 + 2 collection, mỗi collection ≈ 172 nghìn document, 19–27 MiB | như cũ |
+| MongoDB `terminal_features` | 200.000 document | như cũ |
+| Kafka, tổng 9 bản sao partition mỗi topic | – | `tx_a` 7.958 MiB, `tx_b` 29.604 MiB, `fraud_feedbacks` 455 MiB |
+
+Dữ liệu ở S3 và Kafka tăng theo số ngày đã phát; các collection có dọn dẹp ở mục 3.4 giữ kích thước không đổi.
+
+**Mở rộng ngang Batch Layer.** Sau khi Speed Layer hết dữ liệu, Tác vụ 1 và Tác vụ 2 của ngày 181 được chạy lại với 1, 2, 4 executor (mỗi executor 1 core, mục 5.2 của kế hoạch):
+
+| Job | Executor | Cả job, gồm khởi động Pod (giây) | Trong driver (giây) | Bước dài nhất (giây) |
+| --- | --- | --- | --- | --- |
+| Tác vụ 1 | 1 | 200–205 | 180–187 | terminal 104–111 |
+| Tác vụ 1 | 2 | 135 | 119 | terminal 62–63 |
+| Tác vụ 1 | 4 | 110 | 89–90 | terminal 38–39 |
+| Tác vụ 2 | 1 | 1.718 | A 722, B 977 | – |
+| Tác vụ 2 | 2 | 852 | A 366, B 465 | – |
+| Tác vụ 2 | 4 | 486 | A 211, B 259 | – |
+
+Từ 1 lên 4 executor, thời gian trong driver của Tác vụ 1 giảm 2,0 lần (bước terminal 2,8 lần; bước chuẩn hóa giữ ≈ 16–18 giây), của Tác vụ 2 giảm 3,4 lần (A) và 3,8 lần (B).
 
 ## 7. Hướng phát triển
 
 - **Tổng theo khúc cập nhật dần trong Speed Layer.** Hiện mỗi micro-batch đọc lại toàn bộ tổng hợp giờ 30 ngày của các khách có mặt rồi gộp theo khúc (mục 3.3 bước 2). Hướng phát triển là Serving Layer giữ sẵn cho mỗi khách số giao dịch và tổng tiền của từng khúc, rồi cập nhật kiểu cửa sổ trượt: thời gian mô phỏng trôi tới đâu thì cộng tổng hợp mới vào khúc gần nhất và chuyển phần vừa vượt mốc sang khúc kế tiếp hoặc trừ khỏi cửa sổ 30 ngày. Tổng hợp giờ của Batch giữ thêm 2 ngày (32 ngày đã đóng thay vì 30, cùng ngày hiện tại ở Speed là 33 ngày), mỗi cửa sổ $n$ ngày giữ 3 tổng theo mốc ngày ($n$, $n + 1$, $n + 2$ ngày, vd 30, 31, 32 ngày), nên mỗi khách có 9 tổng; micro-batch chỉ đọc vài con số của mỗi khách thay vì ≈ 70 tổng hợp giờ. Trạng thái này cập nhật theo cùng các quy tắc đã dùng cho tổng hợp giờ: khi Batch ghi tổng hợp của ngày $D$ và đặt `T_batch = D` (mục 3.4), khi giao dịch đến trễ được cộng vào giờ đã qua, và khi micro-batch chạy lại (`last_batch_id`).
+- **Co giãn ngang Speed Layer theo tải.** Speed Layer hiện chạy cố định 2 executor, mỗi micro-batch chia thành số partition bằng tổng số core (mục 3.3). Ở tải của lượt chạy cuối (500–1.000 giao dịch mỗi micro-batch mỗi nguồn), một executor với 2 partition cho p50 1,2–1,5 giây, hai executor với 4 partition cho 1,5–1,7 giây (mục 6.2, L7): mỗi task tốn một phần thời gian cố định để đọc tổng hợp giờ từ 31 collection, nên chia nhỏ micro-batch hơn không làm nó nhanh hơn. Hướng phát triển là để số executor theo tải (dynamic allocation của Spark) và đặt số partition theo số giao dịch của micro-batch.
+- **Bộ phát lại theo đồng hồ neo ở T0.** Bộ phát lại chạy lại thì phát tiếp từ thời gian mô phỏng đã lưu, nên thời gian dừng bị bỏ qua và nguồn đó đi sau nguồn kia (mục 6.2). Hướng phát triển là tính thời gian mô phỏng từ T0 cố định: bộ phát lại chạy lại thì phát dồn các giao dịch của khoảng đã dừng rồi theo kịp nhịp thường, như một hệ thống thẻ gửi phần tồn sau khi kết nối lại.
 
 ## Tham khảo
 

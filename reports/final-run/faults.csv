@@ -1,0 +1,19 @@
+at,code,note
+2026-12-13T17:12:44Z,D1,triển khai v0.3.5 qua Argo CD (driver stream và bộ điều phối chạy lại)
+2026-12-13T19:15:09Z,L1,kubectl delete pod -n fraud stream-driver
+2026-12-13T20:32:31Z,L2,kubectl delete pod -n fraud -l app=orchestrator (Tác vụ 1 ngày 65 đang chạy)
+2026-12-13T21:46:26Z,L3,kubectl delete pod -n fraud fraud-kafka-dual-role-1
+2026-12-13T21:52:35Z,SP1,AWS thu hồi máy spot replay A (i-0fe8018449d9e5576); chạy lại 21:53:25Z
+2026-12-13T22:08:46Z,SP2,AWS thu hồi máy spot replay A (i-0fe8018449d9e5576); chạy lại 22:09:25Z
+2026-12-13T23:03:20Z,L4,kubectl delete pod -n fraud fraud-mongo-0 (primary)
+2026-12-13T23:14:43Z,D2,triển khai v0.3.6 qua Argo CD (sửa biểu đồ dashboard; driver stream và bộ điều phối chạy lại)
+2026-12-14T00:29:56Z,L5,dừng máy worker ip-172-31-42-129 (i-0f53361e068d63366) 10 phút
+2026-12-14T00:46:20Z,D3,triển khai v0.3.7 (Speed Layer trên executor; coreRequest 1 lúc 00:46:20Z, image 0.3.7 lúc 00:51:04Z)
+2026-12-14T01:24:20Z,D4,triển khai v0.3.8 (Speed Layer chia giao dịch theo khách một lần)
+2026-12-14T01:53:16Z,L6,dừng máy phát A (i-0fe8018449d9e5576) 2 phút
+2026-12-14T02:02:58Z,D5,triển khai v0.3.9 (Speed Layer tính đặc trưng trong từng partition; overhead executor 1536 MiB)
+2026-12-14T03:17:19Z,SP3,AWS thu hồi máy spot replay A (i-0fe8018449d9e5576); chạy lại 03:18:41Z
+2026-12-14T03:25:42Z,L7,dừng máy worker ip-172-31-42-129 (i-0f53361e068d63366) 10 phút (lặp lại L5 trên v0.3.9)
+2026-12-14T03:31:19Z,SP4,AWS thu hồi máy spot replay A (i-0fe8018449d9e5576) và replay B (i-07e9f7c6e80aa59f3); chạy lại 03:34:10Z
+2026-12-14T03:46:25Z,SP5,AWS thu hồi máy spot replay A (i-0fe8018449d9e5576) và replay B (i-07e9f7c6e80aa59f3); ap-southeast-1a hết chỗ (capacity-not-available), không chạy lại
+2026-12-14T03:52:49Z,R1,bộ phát lại A và B chạy tiếp trên control plane (hủy yêu cầu spot của hai máy phát)

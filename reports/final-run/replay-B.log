@@ -1,0 +1,4 @@
+# Dựng lại cho nguồn B bằng .tmp/final-run/replay_logs.py (CloudTrail + journal)
+2026-12-13T16:22:07.455509Z replay: Phát từ 2018-04-01 00:00:00
+2026-12-14T03:34:23Z replay: Phát từ 2018-09-25 12:31:29
+2026-12-14T03:52:49.764602Z replay: Phát từ 2018-09-28 17:17:52
