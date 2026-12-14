@@ -36,7 +36,10 @@ spec:
     cores: 2
     # 2 luồng chạy task; dành 1 vCPU khi xếp Pod, phần còn lại dùng khi máy rảnh
     coreRequest: "1"
-    memory: 2g
+    # Heap JVM chỉ giữ giao dịch và tổng hợp giờ đã gộp; bảng tra MongoDB nằm ở tiến trình
+    # Python của executor (mapInArrow), dùng phần overhead
+    memory: 1536m
+    memoryOverhead: 1280m
     envFrom:
       - configMapRef:
           name: fraud-config
