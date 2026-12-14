@@ -48,6 +48,8 @@ Các thành phần cần hoàn thành:
 
 - **Serving Layer (MongoDB)**: lưu các tổng hợp do Batch và Speed Layer tạo ra, hợp nhất chúng khi tính đặc trưng (mục 3.4), và lưu kết quả chấm điểm cùng thống kê cho Dashboard.
 
+- **Phân tích offline**: tỷ lệ gian lận theo từng thuộc tính của giao dịch trên toàn bộ dữ liệu kèm nhãn (mục 2.5).
+
 Dữ liệu của đồ án có đủ ba đặc tính: **khối lượng** (≈ 32,7 triệu giao dịch), **tốc độ** (≈ 790 giao dịch/giây, cao điểm ≈ 1.246; mức trung bình bằng ≈ 2 lần NAPAS và ≈ 1/10 Visa, mục 1.1) và **đa dạng** (hai nguồn khác khung dữ liệu, gồm cả trường số và trường chữ).
 
 ## 2. Nghiệp vụ bài toán và Đặc thù dữ liệu giao dịch
@@ -307,6 +309,33 @@ Mã giao dịch, mã khách hàng, mã terminal và thời điểm giao dịch k
     **Cửa sổ terminal dịch lùi theo độ trễ nhãn** [3]: cửa sổ chỉ gồm các giao dịch đã có đủ nhãn. Batch tính sẵn các biến cho giao dịch của ngày $X$ khi ngày $X - 2$ đóng (mục 3.2); lúc đó nhãn mới đủ cho giao dịch đến hết ngày $X - 2 - d$. Vì vậy cửa sổ $n$ ngày của terminal kết thúc ở ngày $X - (d + 2) = X - 9$, và chỉ dùng nhãn có `FEEDBACK_DATETIME` không muộn hơn ngày $X - 2$.
 
 **Quy tắc nhất quán**: các định nghĩa trên được cài đặt trong **một module dùng chung**. Batch Layer dùng nó để tạo tập huấn luyện, Speed Layer dùng nó để chấm điểm, nên đặc trưng ở hai nơi có cùng ý nghĩa.
+
+### 2.5. Phân tích dữ liệu
+
+Dashboard thống kê hằng ngày theo 3 thuộc tính của nguồn B (mục 3.2, bước 6). Phân tích offline mở rộng ra mọi thuộc tính, trên toàn bộ 183 ngày kèm nhãn: `tools/analyze_data.py` đọc dữ liệu từng ngày của hai nguồn, cộng dồn theo từng (thuộc tính, giá trị) số giao dịch, số giao dịch gian lận, tổng tiền và tiền gian lận. Script chạy trên một máy trong ≈ 2 phút; bảng đầy đủ và 4 biểu đồ ở `reports/analysis/`. Chỉ số so sánh là **lift**: tỷ lệ gian lận của một nhóm chia cho tỷ lệ gian lận chung của nguồn; lift bằng 3 nghĩa là tỷ lệ gian lận của nhóm gấp 3 lần mức chung. Số tiền tính theo đơn vị tiền của từng bộ dữ liệu.
+
+| Nguồn | Giao dịch  | Giao dịch gian lận | % giao dịch là gian lận | % tổng tiền là gian lận |
+| ----- | ---------- | ------------------ | ----------------------- | ----------------------- |
+| A     | 17.689.571 | 147.972            | 0,84%                   | 2,08%                   |
+| B     | 15.000.000 | 735.224            | 4,90%                   | 20,79%                  |
+
+Ở cả hai nguồn, phần tiền của giao dịch gian lận lớn hơn phần số lượng của chúng (B: 20,79% tổng tiền so với 4,90% số giao dịch), tức giao dịch gian lận có số tiền lớn hơn mức trung bình.
+
+**Nguồn B** (biểu đồ `b_attributes.png`, `amount.png`):
+
+- **Kênh thanh toán**: ba kênh không cần thẻ (`cnp_online`, `cnp_moto`, `manual_entry`) chiếm 30,15% số giao dịch nhưng ≈ 92% số giao dịch gian lận và ≈ 93% tiền gian lận; tỷ lệ gian lận 14,47–16,06%, so với 0,44–0,83% ở ba kênh có thẻ. Kết quả cùng hướng với tỷ trọng gian lận CNP ở mục 2.1.
+- **Xác thực**: giao dịch có CVV sai (`cvv2_mismatch`) hoặc không cung cấp CVV (`not_provided`) chiếm ≈ 13% số giao dịch nhưng ≈ 86% số giao dịch gian lận, tỷ lệ gian lận 38,17% và 28,23%. Giao dịch không qua được bước xác thực 3-D Secure (`challenge_fail`) có tỷ lệ gian lận 37,99% (lift 7,75).
+- **Môi trường truy cập**: giao dịch từ địa chỉ IP thuộc mạng Tor có tỷ lệ gian lận 58,76% (lift 11,99), từ proxy 27,98%, từ máy chủ trung tâm dữ liệu 23,46%; từ mạng gia đình (`residential`) 0,45%.
+- **Tài khoản**: tài khoản đổi thông tin đăng nhập trong 24 giờ trước giao dịch có tỷ lệ gian lận 39,60% (lift 8,08). Khách vãng lai (`D_guest`) có tỷ lệ 12,08%, gấp 4,6 lần khách lâu năm (`A_established`, 2,61%).
+- **Hành vi**: phiên giao dịch dưới 30 giây chiếm 7,10% số giao dịch nhưng 67,12% số giao dịch gian lận (tỷ lệ 46,34%). Khung giờ đêm 0–6 giờ (khung giờ gốc, mục 2.2) chiếm 11,20% số giao dịch và 53,66% số giao dịch gian lận.
+- **Số tiền**: giao dịch từ 1.000 đến dưới 9.999 chiếm 1,96% số giao dịch nhưng 65,80% tiền gian lận (tỷ lệ 48,58%). Giao dịch dưới 25 có tỷ lệ gian lận 6,88%, cao hơn mọi khoảng từ 25 đến 250 (0,10–2,80%).
+- **Dấu hiệu của dữ liệu tổng hợp**: số lần nhập sai trước khi thành công bằng 4, 6 hoặc 10 có tỷ lệ gian lận ≥ 99,99%, còn bằng 5 chỉ 0,50%; 2.287 giao dịch có số tiền đúng bằng 9.999, giá trị lớn nhất của cột, trong đó 95,80% là gian lận. Một số giá trị gần như quyết định nhãn, nên mô hình nguồn B đạt PR-AUC 0,986–0,988 (mục 6.2).
+
+**Nguồn A** (biểu đồ `amount.png`, `a_terminals.png`, `a_daily.png`). Phân tích tìm lại đúng ba kịch bản gian lận của bộ mô phỏng (mục 2.2):
+
+- **Số tiền**: giao dịch trên 220 chiếm 0,19% số giao dịch, đều là gian lận, và chiếm 23,08% số giao dịch gian lận, 62,86% tiền gian lận (kịch bản 1). Các khoảng dưới 220 có tỷ lệ 0,54–2,17%.
+- **Terminal**: 43.681 trên 100.000 terminal có ít nhất một giao dịch gian lận; 1% terminal nhiều gian lận nhất chứa 25,01% số giao dịch gian lận, 5% chứa 65,88% (kịch bản 2). Mức tập trung này khớp với nhóm đặc trưng rủi ro terminal (mục 2.4). Theo khách, 10% khách nhiều gian lận nhất chứa 45,25% số giao dịch gian lận.
+- **Theo ngày**: tỷ lệ gian lận tăng từ 0,10% ở ngày đầu lên khoảng 0,9% sau ≈ 4 tuần, rồi dao động quanh trung vị 0,88% (lớn nhất 0,96%). Terminal bị xâm nhập (gian lận trong 28 ngày) và khách bị lộ thẻ (14 ngày) tích lũy dần từ ngày đầu cho tới khi số mới bị chọn cân bằng với số hết hạn.
 
 ## 3. Kiến trúc dữ liệu lớn theo mô hình Lambda
 
