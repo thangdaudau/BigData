@@ -431,7 +431,7 @@ Toàn bộ lượt chạy kéo dài ≈ 11 giờ 30 phút thật, nên mọi th�
 
 - **Giao dịch đến trễ**: trạng thái theo khách hàng nằm trong MongoDB, Spark không giữ trạng thái nào. Giao dịch đến trễ vẫn được chấm điểm và cộng vào đúng giờ của nó.
 
-- **Độ trễ mục tiêu**: 1–2 giây từ Kafka đến lúc có điểm, đo theo mục 4.2. Ở lượt chạy cuối (mục 6.2), phiên bản hiện tại chạy ngày mô phỏng 154–182 trên cụm AWS, $\alpha = 382$: p50/p95/p99 = 1,6 / 2,6 / 3,3 giây, không tính các khoảng hồi phục sau lỗi; trong các giờ nhiều giao dịch nhất, p99 ≤ 4,7 giây.
+- **Độ trễ mục tiêu**: 1–2 giây từ Kafka đến lúc có điểm, đo theo mục 4.2b; kết quả đo ở mục 4.3.
 
 ### 3.4. Serving Layer (MongoDB)
 
@@ -540,6 +540,35 @@ Các chỉ số dưới đây được tính trên tập kiểm tra mỗi lần 
 - **Định nghĩa**: với mỗi ngày và mỗi nguồn, đếm số bản ghi ở bronze, số bản ghi vào silver, số bản ghi vào quarantine, số bản ghi lặp bị loại, và số giao dịch vào bronze sau khi ngày đã đóng (đếm khi Tác vụ 1 của ngày sau chạy).
 - **Tiêu chí đạt**: bronze = silver + quarantine + lặp, tức không bản ghi nào biến mất khi chuẩn hóa; số giao dịch đến sau khi ngày đã đóng bằng 0 khi phát lại theo đúng thứ tự thời gian.
 
+### 4.3. Kết quả
+
+Kết quả lấy từ phần lượt chạy cuối (mục 6.2) chạy phiên bản v0.3.9 của Speed Layer: từ 02:04:51 UTC ngày 2026-12-14, khi Speed Layer đã hồi phục sau lần triển khai v0.3.9, tới hết lượt. Phần này gồm ngày mô phỏng 154–182 ở Speed Layer, Tác vụ 1 của ngày 154–181 và 4 phiên bản mô hình mỗi nguồn (`day160`, `day167`, `day174`, `day181`); trong khoảng này có 5 lỗi: SP3, L7, SP4, SP5, R1 (bảng lỗi ở mục 6.2). Số liệu đầy đủ ở `reports/final-run/v0.3.9/report.md`.
+
+| Chỉ số                          | Tiêu chí đạt                                                                     | Kết quả                                                                                     | Đạt       |
+| ------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | --------- |
+| PR-AUC (4.1a)                   | –                                                                                | A 0,594–0,614; B 0,987–0,988                                                                | –         |
+| CP@100 (4.1b)                   | –                                                                                | A 0,967–0,989; B 1                                                                          | –         |
+| Thông lượng (4.2a)              | Processing Rate ≥ Input Rate                                                     | Processing Rate 767 giao dịch/giây, Input Rate 708 giao dịch/giây                           | Đạt       |
+| Consumer lag (4.2a)             | Về gần 0 sau cao điểm                                                            | Trung vị 0 bản tin, lớn nhất 11.310 bản tin (lúc L7)                                        | Đạt       |
+| Không mất bản ghi (4.2a)        | 0 bản ghi mất                                                                    | Thiếu 45 giao dịch ở 5 trên 56 (nguồn, ngày)                                                | Không đạt |
+| Độ trễ đầu-cuối (4.2b)          | p95, p99 quanh 1–2 giây                                                          | p50 / p95 / p99 = 1,6 / 2,6 / 3,2 giây, không tính các khoảng hồi phục sau lỗi              | Không đạt |
+| Tác vụ 1 (4.2c)                 | Cả tác vụ dưới 226 giây; đặc trưng terminal sẵn sàng dưới 196 giây sau khi ngày đóng | Cả tác vụ 157–193 giây; đặc trưng terminal sẵn sàng sau 86–105 giây                         | Đạt       |
+| Tác vụ 2 (4.2c)                 | –                                                                                | A 370–421 giây (≈ 5,8 triệu dòng huấn luyện); B 478–547 giây (≈ 4,9 triệu dòng huấn luyện)  | –         |
+| Nhất quán đặc trưng (4.2d)      | Gần 0                                                                            | 0 ở mọi (ngày, nguồn) đã so; 4 ngày của nguồn B không còn giao dịch để so                    | Đạt       |
+| Chất lượng tích hợp (4.2e)      | bronze = silver + quarantine + lặp; 0 giao dịch đến sau khi ngày đóng            | Đúng ở cả 56 (ngày, nguồn); 0 giao dịch đến sau khi ngày đóng                               | Đạt       |
+
+**Mô hình.** Mỗi phiên bản huấn luyện trên ≈ 5,8 triệu dòng (A) và ≈ 4,9 triệu dòng (B), kiểm tra trên ≈ 676 nghìn dòng (A) và ≈ 574 nghìn dòng (B). Một mô hình chấm điểm ngẫu nhiên có PR-AUC bằng tỷ lệ gian lận: 0,0084 ở A, 0,049 ở B. CP@100 = 1 ở B nghĩa là mỗi ngày của tập kiểm tra, cả 100 thẻ có điểm cao nhất đều có giao dịch gian lận.
+
+**Thông lượng.** Speed Layer xử lý 5.186.912 giao dịch trong 4.833 micro-batch có dữ liệu, trong 7.331 giây thật. Năng lực tối đa tính trên 8 micro-batch đọc phần tồn trên Kafka (từ 5.000 bản tin trở lên) là 3.224 giao dịch/giây, bằng 2,6 lần tải cao điểm 1.246 giao dịch/giây (mục 2.3).
+
+**Mất bản ghi.** 34 giao dịch ở 4 (nguồn, ngày) bị thiếu vì được phát lúc broker Kafka trên máy của L7 dừng hoặc gia nhập lại, khi bộ phát lại của lượt này bỏ qua bản tin gửi lỗi (mục 6.2). 11 giao dịch còn lại (B, 2018-09-28) thiếu ở R1. Số bản ghi nhãn ở bronze khớp số giao dịch gian lận 7 ngày trước ở 20 trên 22 ngày; 2 ngày còn lại thừa 5 và 2 bản ghi do máy phát gửi lại sau khi chạy lại, Tác vụ 2 gộp nhãn theo `tx_id` nên không đếm trùng.
+
+**Độ trễ.** Trong các giờ mô phỏng nhiều giao dịch nhất (11–15 giờ), p95 ≤ 2,9 giây, p99 ≤ 4,7 giây. Không tính các khoảng hồi phục, độ trễ lớn nhất là 9,2 giây. p95 và p99 vượt cận trên 2 giây của tiêu chí 0,6 giây và 1,2 giây. Tính cả các khoảng hồi phục, p50 / p95 / p99 = 1,6 / 2,8 / 71,2 giây, lớn nhất 129,6 giây; phần đuôi này đến từ L7. Lúc dừng máy worker ở L7, micro-batch đang chạy có task trên executor của máy đó nên đứng chờ 92 giây, tới khi Spark nhận ra mất executor rồi chạy lại các task đó trên executor còn lại; giao dịch đến trong lúc đó chờ trên Kafka. Một ngày mô phỏng chỉ dài 226 giây thật, nên ở ngày 2018-09-23 của nguồn A và ngày 2018-09-24 của nguồn B, 31% và 44% số giao dịch của ngày có độ trễ từ 30 giây trở lên. Lỗi rơi vào hai ngày mô phỏng khác nhau vì lúc đó nguồn A đi sau nguồn B, do máy phát A vừa bị thu hồi ở SP3.
+
+**Nhất quán đặc trưng.** 4 ngày của nguồn B không so được là ngày 175, 176, 178, 179. Ngày chỉ đóng khi cả hai nguồn qua mốc, nên khi nguồn A đi sau (SP3, SP4), giao dịch của nguồn B đã hết hạn trong `scored_transactions` (giữ 678 giây thật) trước khi Tác vụ 1 so.
+
+**Chất lượng tích hợp.** 3 ngày có bản tin lặp: ngày 172 (398 bản ghi), 176 (49 bản ghi), 177 (167 bản ghi), sau các lần máy phát chạy lại ở SP3 và SP4; silver đã loại hết.
+
 ## 5. Chi tiết triển khai
 
 Hệ thống chạy thật trên AWS: hạ tầng dựng bằng Terraform (`aws/`), các thành phần chạy trên một cụm Kubernetes (`kubernetes/`). Mọi thành phần chỉ đọc địa chỉ và thông tin xác thực từ biến môi trường, nên cùng một mã chạy được trên môi trường thử ở máy cá nhân: Docker Compose (`docker-compose.yml`) gồm Kafka một node, Spark master và worker, MongoDB, và MinIO thay S3.
@@ -625,7 +654,7 @@ Lượt chạy cuối phát đủ 183 ngày theo kế hoạch ở `notes/final-r
 | v0.3.8    | 01:24–02:03 | 143–154           | Chia theo mã khách một lần cho cả micro-batch                                                                                                                                             | 1.070                                          | 3,6 / 5,8 / 13,2       |
 | v0.3.9    | 02:03–04:07 | 154–182           | Task tính đặc trưng khách hàng bằng Python trong `mapInArrow` (mục 3.3)                                                                                                                   | 524                                            | 1,6 / 2,6 / 3,3        |
 
-Ở v0.3.7 và v0.3.8, mỗi micro-batch driver dựng lại kế hoạch truy vấn của hàm tính đặc trưng dùng chung với Batch Layer: ≈ 750 lệnh gọi từ Python sang JVM của driver qua py4j (cầu nối giữa tiến trình Python và JVM), ≈ 1 giây mỗi micro-batch. Micro-batch xử lý chậm hơn nên gom nhiều giao dịch hơn (1.174 so với 686 giao dịch ở v0.3.6). Ở v0.3.9 kế hoạch chỉ còn vài phép biến đổi: trung vị mỗi micro-batch mỗi nguồn, driver dựng kế hoạch mất 0,07 giây, chạy job trên executor mất 0,71 giây. Trong các giờ mô phỏng nhiều giao dịch nhất (11–15 giờ), v0.3.9 có p95 ≤ 2,9 giây, p99 ≤ 4,7 giây.
+Ở v0.3.7 và v0.3.8, mỗi micro-batch driver dựng lại kế hoạch truy vấn của hàm tính đặc trưng dùng chung với Batch Layer: ≈ 750 lệnh gọi từ Python sang JVM của driver qua py4j (cầu nối giữa tiến trình Python và JVM), ≈ 1 giây mỗi micro-batch. Micro-batch xử lý chậm hơn nên gom nhiều giao dịch hơn (1.174 so với 686 giao dịch ở v0.3.6). Ở v0.3.9 kế hoạch chỉ còn vài phép biến đổi: trung vị mỗi micro-batch mỗi nguồn, driver dựng kế hoạch mất 0,07 giây, chạy job trên executor mất 0,71 giây. Kết quả của v0.3.9 theo các chỉ số ở mục 4.2 nằm ở mục 4.3.
 
 **Thông lượng.** Speed Layer xử lý 32.704.383 giao dịch trong 24.832 micro-batch có dữ liệu. Input Rate trung bình 773 giao dịch/giây, Processing Rate 794 giao dịch/giây (mục 4.2a). Consumer lag trung vị 0 bản tin, lớn nhất 18.098 bản tin (sau một lần driver chạy lại). Năng lực tối đa, tính trên 111 micro-batch đọc phần tồn trên Kafka (từ 5.000 bản tin trở lên), là 1.549 giao dịch/giây, bằng 1,24 lần tải cao điểm 1.246 giao dịch/giây (mục 2.3). Cả lượt, kể cả các khoảng hồi phục và v0.3.7–0.3.8, p50/p95/p99 = 1,9 / 5,2 / 58,2 giây.
 
