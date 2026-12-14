@@ -6,6 +6,8 @@
 
 Thanh toán thẻ tạo ra một dòng giao dịch rất lớn và liên tục. Riêng khu vực thanh toán chung bằng đồng euro (SEPA) năm 2021, tổng giá trị thanh toán bằng thẻ đạt khoảng 5,40 nghìn tỷ EUR. Gian lận chỉ chiếm $0,028\%$ giá trị đó, nhưng vẫn tương đương 1,53 tỷ EUR thiệt hại trong một năm; trong đó gian lận không cần thẻ vật lý (Card-Not-Present, xem mục 2.1) chiếm khoảng $84\%$ giá trị gian lận [1].
 
+Về số lượng, Visa xử lý 257,5 tỷ giao dịch trong năm tài chính 2025 [11], Mastercard hơn 175 tỷ giao dịch trong năm 2025 [12], và UPI (Unified Payments Interface, hệ thống chuyển tiền tức thời giữa tài khoản ngân hàng của Ấn Độ) 228 tỷ giao dịch trong năm 2025 [13]. Chia cho số giây trong năm, mức trung bình lần lượt là ≈ 8.200, ≈ 5.500 và ≈ 7.200 giao dịch/giây. Ở Việt Nam, NAPAS (Công ty Cổ phần Thanh toán Quốc gia Việt Nam, đơn vị chuyển mạch giao dịch thẻ và chuyển khoản giữa các ngân hàng) xử lý bình quân hơn 32 triệu giao dịch mỗi ngày trong năm 2025, ngày cao điểm hơn 50 triệu, tức trung bình ≈ 370 và ≈ 580 giao dịch/giây [14]. Năm 2018, hệ thống xử lý của Visa nằm ở 4 trung tâm trên 3 châu lục, đồng bộ với nhau theo thời gian thực, với năng lực hơn 65.000 bản tin giao dịch mỗi giây [15].
+
 Trong một ngân hàng phát hành thẻ, dữ liệu giao dịch thường không nằm ở một chỗ: các hệ thống xử lý thẻ tách rời nhau, dữ liệu bị chia theo sản phẩm, mạng lưới thanh toán hoặc nhà cung cấp [8]. Hệ thống phát hiện gian lận phải gom các nguồn này về một nơi.
 
 Bài toán đặt ra hai áp lực đồng thời:
@@ -30,6 +32,8 @@ Phần mô hình học máy đặt ra ba thách thức kỹ thuật chính:
 
 Đồ án thiết kế và triển khai một **đường ống dữ liệu phân tán theo Kiến trúc Lambda**, dùng bài toán phát hiện gian lận thẻ làm kịch bản kiểm chứng.
 
+Trong các mạng thanh toán, mô hình chấm điểm nằm ngay trong luồng cấp phép (_authorization_: ngân hàng phát hành duyệt hoặc từ chối giao dịch). Điểm rủi ro được tính trong lúc bản tin cấp phép đi qua mạng [16], mất dưới 50–100 ms [17][18], trong khi ngân hàng phát hành chỉ có khoảng 2 giây để trả lời [19][20]. Hệ thống của đồ án đứng sau luồng cấp phép: nó chấm điểm giao dịch đã phát sinh, theo micro-batch mỗi 1 giây (mục 3.3), với độ trễ mục tiêu 1–2 giây (mục 4.2b).
+
 **Giới hạn phạm vi nghiệp vụ**: đồ án không can thiệp vào luồng xử lý giao dịch của hệ thống ngân hàng lõi (Core Banking) để tự động chặn giao dịch (tránh khóa nhầm thẻ hợp pháp khi mô hình báo động giả - _False Positive_). Hệ thống chỉ đóng vai trò **Nền tảng Chấm điểm Rủi ro và Cảnh báo** (Risk Scoring & Alerting): tính xác suất rủi ro cho từng giao dịch và xếp hạng các thẻ nghi vấn trên Dashboard để điều tra viên (Fraud Investigators) quyết định tra soát.
 
 Các thành phần cần hoàn thành:
@@ -44,7 +48,7 @@ Các thành phần cần hoàn thành:
 
 - **Serving Layer (MongoDB)**: lưu các tổng hợp do Batch và Speed Layer tạo ra, hợp nhất chúng khi tính đặc trưng (mục 3.4), và lưu kết quả chấm điểm cùng thống kê cho Dashboard.
 
-Dữ liệu của đồ án có đủ ba đặc tính: **khối lượng** (≈ 32,7 triệu giao dịch), **tốc độ** (≈ 790 giao dịch/giây, cao điểm ≈ 1.246) và **đa dạng** (hai nguồn khác khung dữ liệu, gồm cả trường số và trường chữ).
+Dữ liệu của đồ án có đủ ba đặc tính: **khối lượng** (≈ 32,7 triệu giao dịch), **tốc độ** (≈ 790 giao dịch/giây, cao điểm ≈ 1.246; mức trung bình bằng ≈ 2 lần NAPAS và ≈ 1/10 Visa, mục 1.1) và **đa dạng** (hai nguồn khác khung dữ liệu, gồm cả trường số và trường chữ).
 
 ## 2. Nghiệp vụ bài toán và Đặc thù dữ liệu giao dịch
 
@@ -737,3 +741,23 @@ Từ 1 lên 4 executor, thời gian trong driver của Tác vụ 1 giảm 2,0 l�
 [9] [Databricks — What is the medallion lakehouse architecture?](https://docs.databricks.com/aws/en/lakehouse/medallion)
 
 [10] [Pinterest Engineering — Partition Finalization in Pinterest's Next-Generation DB Ingestion Framework (09/2026)](https://medium.com/pinterest-engineering/partition-finalization-in-pinterests-next-generation-db-ingestion-framework-4c7da6e4cc8f)
+
+[11] [Visa — Fiscal 2025 Annual Report](https://s29.q4cdn.com/385744025/files/doc_downloads/2025/Visa-Fiscal-2025-Annual-Report.pdf)
+
+[12] [Mastercard — 2025 Annual Letter to Shareholders (04/2026)](https://www.mastercard.com/global/en/news-and-trends/stories/2026/Michael-Miebach-ceo-2025-annual-letter-to-shareholders.html)
+
+[13] [Business Standard — UPI ends 2025 strong with record 21.63 bn transactions (01/2026)](https://www.business-standard.com/industry/news/upi-ends-2025-strong-note-record-transactions-december-126010100687_1.html)
+
+[14] [Lao Động — NAPAS tăng tốc chuyển đổi số, mở rộng thanh toán QR và dịch vụ Tap and Pay trong năm 2025](https://news.laodong.vn/thong-tin-doanh-nghiep/napas-tang-toc-chuyen-doi-so-mo-rong-thanh-toan-qr-va-dich-vu-tap-and-pay-trong-nam-2025-1614591.ldo)
+
+[15] [Visa Inc. — Form 10-K, fiscal 2018](https://www.sec.gov/Archives/edgar/data/0001403161/000140316118000055/v093018.htm)
+
+[16] [Visa Inc. — Form 10-K, fiscal 2010](https://www.sec.gov/Archives/edgar/data/0001403161/000119312510265236/d10k.htm)
+
+[17] [Mastercard — Mastercard supercharges consumer protection with gen AI (02/2024)](https://newsroom.mastercard.com/news/press/2024/february/mastercard-supercharges-consumer-protection-with-gen-ai)
+
+[18] [Stripe — How we built it: Stripe Radar](https://stripe.com/blog/how-we-built-it-stripe-radar)
+
+[19] [Stripe — Issuing real-time authorizations](https://docs.stripe.com/docs/issuing/controls/real-time-authorizations)
+
+[20] [Checkout.com — Relay authorization requests](https://www.checkout.com/docs/card-issuing/manage-issuing-transactions/relay-authorization-requests)
