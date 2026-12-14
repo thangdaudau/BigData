@@ -50,7 +50,7 @@ Các thành phần cần hoàn thành:
 
 - **Phân tích offline**: tỷ lệ gian lận theo từng thuộc tính của giao dịch trên toàn bộ dữ liệu kèm nhãn (mục 2.5).
 
-Dữ liệu của đồ án có đủ ba đặc tính: **khối lượng** (≈ 32,7 triệu giao dịch), **tốc độ** (≈ 790 giao dịch/giây, cao điểm ≈ 1.246; mức trung bình bằng ≈ 2 lần NAPAS và ≈ 1/10 Visa, mục 1.1) và **đa dạng** (hai nguồn khác khung dữ liệu, gồm cả trường số và trường chữ).
+Dữ liệu của đồ án có đủ ba đặc tính: **khối lượng** (≈ 32,7 triệu giao dịch), **tốc độ** (≈ 790 giao dịch/giây, cao điểm ≈ 1.246, do bộ phát lại nén thời gian theo hệ số $\alpha = 382$ ở mục 2.3; theo thời gian thật, dữ liệu chỉ có ≈ 2 giao dịch/giây, bằng ≈ 1/180 mức trung bình của NAPAS ở mục 1.1) và **đa dạng** (hai nguồn khác khung dữ liệu, gồm cả trường số và trường chữ).
 
 ## 2. Nghiệp vụ bài toán và Đặc thù dữ liệu giao dịch
 
