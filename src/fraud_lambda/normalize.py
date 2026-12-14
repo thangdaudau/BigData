@@ -75,7 +75,9 @@ def split(common: DataFrame, source: str) -> Normalized:
     valid = (
         common.where(F.col(REASON).isNull())
         .select(*SILVER_COLUMNS[source], *extra)
-        .dropDuplicates(["tx_id"])
+        # Mã giao dịch thuộc đúng một khách; kèm customer_id để dữ liệu đã chia theo khách
+        # (Speed Layer) không phải chia lại
+        .dropDuplicates(["customer_id", "tx_id"])
     )
     quarantine = common.where(F.col(REASON).isNotNull()).select(
         *[F.col(c).alias(c.removeprefix("raw_")) for c in raw_cols], REASON

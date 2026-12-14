@@ -1,9 +1,10 @@
 from datetime import datetime
 from typing import Any
 
+import pytest
 from pyspark.sql import SparkSession
 
-from fraud_lambda.normalize import normalize
+from fraud_lambda.normalize import normalize, split, to_common
 from fraud_lambda.schema import B_CATEGORICAL, MESSAGE_A, MESSAGE_B, SILVER_COLUMNS
 
 
@@ -57,3 +58,16 @@ def test_normalize_b(spark: SparkSession) -> None:
     assert r["merchant_category"] == "merchant_category_v"
     assert r["account_age_days"] == 1059
     assert out.quarantine.count() == 0
+
+
+def test_dedupe_keeps_customer_partitioning(
+    spark: SparkSession, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Khung chung đã chia theo customer_id (Speed Layer) thì bỏ lặp không chia lại dữ liệu."""
+    rows = [a_msg(1, "2018-04-01 10:00:00", 10.0), a_msg(1, "2018-04-01 10:00:00", 10.0)]
+    common = to_common(spark.createDataFrame(rows, MESSAGE_A), "A").repartition(2, "customer_id")
+    valid = split(common, "A").valid
+    assert valid.count() == 1
+    valid.explain()
+    plan = capsys.readouterr().out
+    assert plan.count("Exchange") == 1, plan

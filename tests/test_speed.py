@@ -54,6 +54,12 @@ def test_merge_prior_keeps_every_window_sum() -> None:
     assert sum(r["customer_id"] == "c2" for r in merged) == 3
     assert sum(r["customer_id"] == "c1" for r in merged) <= 7
     assert all(set(r) == {"customer_id", "hour", "nb_tx", "sum_amount"} for r in merged)
+    # Gộp từng phần (mỗi ngày một phần, như khi đọc từng collection) rồi gộp lại: như gộp một lần
+    by_day: dict[object, list[dict[str, Any]]] = {}
+    for r in rows:
+        by_day.setdefault(r["hour"].date(), []).append(r)
+    parts = [m for day_rows in by_day.values() for m in merge_prior(day_rows, tx_hours)]
+    assert sorted(map(str, merge_prior(parts, tx_hours))) == sorted(map(str, merged))
 
 
 def test_replayed_batch_does_not_count_itself() -> None:

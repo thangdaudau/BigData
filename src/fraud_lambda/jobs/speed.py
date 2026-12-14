@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from functools import partial
@@ -43,7 +43,7 @@ from fraud_lambda.config import (
 )
 from fraud_lambda.features import MAX_WINDOW_HOURS, build_features
 from fraud_lambda.jobs.bronze import kafka_stream, parse
-from fraud_lambda.normalize import normalize
+from fraud_lambda.normalize import split, to_common
 from fraud_lambda.schema import (
     COMPUTED_FEATURES,
     SILVER_COLUMNS,
@@ -147,7 +147,7 @@ def arrow_batch(rows: list[dict[str, Any]], schema: StructType) -> pa.RecordBatc
 
 
 def merge_prior(
-    rows: list[dict[str, Any]], tx_hours: dict[str, list[datetime]]
+    rows: Iterable[dict[str, Any]], tx_hours: dict[str, list[datetime]]
 ) -> list[dict[str, Any]]:
     """Gộp tổng hợp giờ trước khi tính đặc trưng khách hàng.
 
@@ -192,25 +192,40 @@ def without_batch(doc: dict[str, Any], batch_id: int) -> dict[str, Any] | None:
 
 
 def prior_hourly(
-    customers: list[str], first_hour: datetime, last_hour: datetime, t_batch: int, batch_id: int
-) -> list[dict[str, Any]]:
-    """Tổng hợp theo giờ của các khách, hợp nhất theo `t_batch`: ngày ≤ t_batch lấy từ collection
-    của Batch, ngày sau đó lấy từ collection của Speed Layer."""
+    tx_hours: dict[str, list[datetime]], t_batch: int, batch_id: int
+) -> tuple[int, list[dict[str, Any]]]:
+    """(số document đọc được, tổng hợp giờ đã gộp) của các khách trong `tx_hours`, hợp nhất theo
+    `t_batch`: ngày ≤ t_batch lấy từ collection của Batch, ngày sau đó lấy từ collection của Speed
+    Layer. Document của mỗi ngày được gộp ngay khi đọc, rồi gộp lần nữa qua các ngày."""
     t_batch_end = day_end(t_batch)
+    hours = [h for hs in tx_hours.values() for h in hs]
+    first_hour, last_hour = min(hours), max(hours)
     lo = first_hour - timedelta(hours=MAX_WINDOW_HOURS)
     fields = {n: 1 for n in PRIOR_SCHEMA.fieldNames()} | {"_id": 0}
-    query = {"customer_id": {"$in": customers}, "hour": {"$gte": lo, "$lte": last_hour}}
+    query = {"customer_id": {"$in": list(tx_hours)}, "hour": {"$gte": lo, "$lte": last_hour}}
     own = {"last_batch_id": 1, "batch_nb": 1, "batch_sum": 1}
 
-    def read(day: date) -> list[dict[str, Any]]:
+    def read(day: date) -> tuple[int, list[dict[str, Any]]]:
         d = serving.db()
+        n = 0
+
+        def counted(docs: Iterable[dict[str, Any]]) -> Iterator[dict[str, Any]]:
+            nonlocal n
+            for doc in docs:
+                n += 1
+                yield doc
+
         if datetime(day.year, day.month, day.day) < t_batch_end:
-            return list(d[serving.hourly_name(serving.HOURLY_BATCH, day)].find(query, fields))
-        docs = d[serving.hourly_name(serving.HOURLY_SPEED, day)].find(query, fields | own)
-        return [kept for doc in docs if (kept := without_batch(doc, batch_id)) is not None]
+            docs = counted(d[serving.hourly_name(serving.HOURLY_BATCH, day)].find(query, fields))
+        else:
+            found = d[serving.hourly_name(serving.HOURLY_SPEED, day)].find(query, fields | own)
+            docs = (k for doc in counted(found) if (k := without_batch(doc, batch_id)) is not None)
+        merged = merge_prior(docs, tx_hours)
+        return n, merged
 
     days = [lo.date() + timedelta(days=i) for i in range((last_hour.date() - lo.date()).days + 1)]
-    return [row for rows in _mongo_pool.map(read, days) for row in rows]
+    parts = list(_mongo_pool.map(read, days))
+    return sum(n for n, _ in parts), merge_prior((r for _, m in parts for r in m), tx_hours)
 
 
 # --- Các hàm chạy trên executor, mỗi lần gọi là một partition (mapInArrow) ---
@@ -234,11 +249,9 @@ def prior_partition(
         tx_hours[r["customer_id"]].add(r["hour"])
     if not tx_hours:
         return
-    hours = [h for hs in tx_hours.values() for h in hs]
-    rows = prior_hourly(list(tx_hours), min(hours), max(hours), t_batch, batch_id)
-    merged = merge_prior(rows, {c: sorted(h) for c, h in tx_hours.items()})
+    n_rows, merged = prior_hourly({c: sorted(h) for c, h in tx_hours.items()}, t_batch, batch_id)
     counts["n_customers"].add(len(tx_hours))
-    counts["n_prior"].add(len(rows))
+    counts["n_prior"].add(n_rows)
     counts["n_prior_merged"].add(len(merged))
     yield arrow_batch(merged, PRIOR_SCHEMA)
 
@@ -339,14 +352,12 @@ def process_source(spark: SparkSession, kafka_rows: DataFrame, source: str, batc
     topic = TX_TOPIC[source]
     msgs = parse(kafka_rows.where(F.col("topic") == topic), topic)
     msgs = msgs.drop("partition")
-    # Bộ phát chạy lại thì Kafka có bản tin lặp: bỏ trùng trong micro-batch, ngay trên các
-    # partition chia theo khách (mã giao dịch thuộc đúng một khách)
-    tx = (
-        normalize(msgs, source)
-        .valid.repartition(spark.sparkContext.defaultParallelism, "customer_id")
-        .dropDuplicates(["customer_id", "tx_id"])
+    # Chia theo khách một lần; bỏ lặp (bộ phát chạy lại thì Kafka có bản tin lặp) theo
+    # (customer_id, tx_id) chạy luôn trên các partition đó
+    common = to_common(msgs, source).repartition(
+        spark.sparkContext.defaultParallelism, "customer_id"
     )
-    return score_source(spark, tx, source, batch_id)
+    return score_source(spark, split(common, source).valid, source, batch_id)
 
 
 def speed_features(
@@ -388,15 +399,16 @@ def score_source(spark: SparkSession, tx: DataFrame, source: str, batch_id: int)
         scored, version = score(feats, source)
         columns = [*SILVER_COLUMNS[source], "kafka_ts", *COMPUTED_FEATURES[source], "risk_score"]
         now = datetime.now(timezone.utc).replace(tzinfo=None)
-        parts = (
+        written = (
             scored.select(*columns)
             .repartition(n, "customer_id")
             .mapInArrow(partial(write_partition, batch_id, version), WRITE_STATS_SCHEMA)
-            .collect()
         )
+        laps("plan")
+        parts = written.collect()
+        laps("run")
     finally:
         tx.unpersist()
-    laps("score_write")
     if not parts:
         return 0
     buckets: Counter[str] = Counter()
