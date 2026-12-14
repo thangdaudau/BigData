@@ -80,7 +80,7 @@ class SparkSubmit:
         return subprocess.Popen(submit(job, day))
 
 
-class SparkOperator:
+class SparkAppLauncher:
     """Tạo SparkApplication cho Spark Operator trong cụm Kubernetes."""
 
     def __init__(self, image: str, clean: bool) -> None:
@@ -98,7 +98,7 @@ class SparkOperator:
 
 def make_launcher(clean: bool = True) -> Launcher:
     image = os.environ.get("SPARK_IMAGE")
-    return SparkOperator(image, clean) if image else SparkSubmit()
+    return SparkAppLauncher(image, clean) if image else SparkSubmit()
 
 
 def run(launcher: Launcher, job: str, day: int) -> int:
@@ -127,6 +127,7 @@ def main(until: int) -> None:
             running = None
         if running is None and pending is not None:
             print(f"Huấn luyện ngày {pending}")
+            # train đéo cần chạy nối tiếp
             running = (pending, launcher.start("train.py", pending))
             pending = None
         if t_batch >= until and running is None and pending is None:
@@ -137,6 +138,7 @@ def main(until: int) -> None:
         if day <= min(until, closed_through(serving.read_watermarks())):
             print(f"Batch ngày {day}")
             started = time.time()
+            # daily buộc phải chạy nối tiếp (xong cái hiện tại rồi mới đến cái sau)
             rc = run(launcher, "daily.py", day)
             print(f"Batch ngày {day}: mã {rc}, {time.time() - started:.0f} s")
             if rc == 0 and train_due(day):
