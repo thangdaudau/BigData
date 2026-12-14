@@ -3,8 +3,9 @@
 Chạy từ thư mục gốc dự án:
 `python -m fraud_lambda.replay.producer [--days N] [--first-day D] [--sample F]`.
 Hệ số nén lấy từ biến môi trường `REPLAY_ALPHA` (mặc định 382), cùng giá trị với các thành phần
-khác. Mỗi giây lưu thời gian mô phỏng đã phát vào file trạng thái (`--state`); chạy lại thì phát
-tiếp từ đó.
+khác. File trạng thái (`--state`) giữ T0 (giờ thật và thời gian mô phỏng lúc bắt đầu phát) và
+mốc đã phát, cập nhật mỗi giây sau khi Kafka xác nhận mọi sự kiện đã gửi. Chạy lại thì đồng hồ mô
+phỏng vẫn tính từ T0: các sự kiện của khoảng đã dừng được gửi ngay, rồi phát theo nhịp thường.
 """
 
 from __future__ import annotations
@@ -15,11 +16,11 @@ import json
 import os
 import time
 import zlib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -128,19 +129,98 @@ def events(
                 yield e
 
 
-def load_state(path: Path) -> datetime | None:
-    """Thời gian mô phỏng đã phát ở lần chạy trước (None nếu chưa có file)."""
+@dataclass(frozen=True)
+class State:
+    t0_wall: float  # giờ thật (epoch giây) lúc bắt đầu phát lần đầu
+    t0_sim: datetime  # thời gian mô phỏng ứng với t0_wall
+    sent: datetime  # mọi sự kiện có thời gian mô phỏng ≤ sent đã được Kafka xác nhận
+
+
+def load_state(path: Path) -> State | None:
+    """Trạng thái của lần chạy trước (None nếu chưa có file)."""
     if not path.exists():
         return None
-    return datetime.strptime(json.loads(path.read_text())["t_sim"], FMT)
+    d = json.loads(path.read_text())
+    return State(
+        d["t0_wall"], datetime.strptime(d["t0_sim"], FMT), datetime.strptime(d["t_sim"], FMT)
+    )
 
 
-def save_state(path: Path, t_sim: datetime) -> None:
+def save_state(path: Path, state: State) -> None:
     """Ghi file tạm rồi đổi tên, để bị ngắt giữa chừng cũng không để lại file hỏng."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"t_sim": t_sim.strftime(FMT)}))
+    tmp.write_text(
+        json.dumps(
+            {
+                "t0_wall": state.t0_wall,
+                "t0_sim": state.t0_sim.strftime(FMT),
+                "t_sim": state.sent.strftime(FMT),
+            }
+        )
+    )
     os.replace(tmp, path)
+
+
+def sent_until(cutoff: datetime, nxt: Event | None) -> datetime:
+    """Mốc tiến độ (theo giây) khi đã gửi mọi sự kiện có thời gian ≤ `cutoff` đứng trước `nxt`,
+    sự kiện đầu tiên chưa gửi: mọi sự kiện có thời gian ≤ mốc đã được gửi. Các sự kiện cùng giây
+    với `nxt` đã gửi thì lần chạy sau gửi lại."""
+    if nxt is None:
+        return cutoff
+    return min(cutoff, (nxt.time - timedelta(microseconds=1)).replace(microsecond=0))
+
+
+class Delivery(Protocol):
+    def add_errback(self, fn: Callable[[BaseException], object], /) -> object: ...
+
+
+class Producer(Protocol):
+    def send(self, topic: str, *, key: str, value: dict[str, Any]) -> Delivery: ...
+    def flush(self) -> None: ...
+
+
+class DeliveryError(RuntimeError):
+    """Kafka không nhận một sự kiện sau mọi lần gửi lại."""
+
+
+def run(
+    producer: Producer,
+    pending: Iterator[Event],
+    state_path: Path,
+    t0_wall: float,
+    t0_sim: datetime,
+    clock: Callable[[], float] = time.time,
+    sleep: Callable[[float], None] = time.sleep,
+) -> int:
+    """Gửi các sự kiện của `pending` (đã xếp theo thời gian) đúng lúc theo đồng hồ mô phỏng tính
+    từ T0; sự kiện đã quá giờ được gửi ngay. Mỗi giây chờ Kafka xác nhận mọi sự kiện đã gửi rồi
+    mới lưu tiến độ; có sự kiện gửi lỗi thì dừng bằng `DeliveryError`, không lưu tiến độ qua nó.
+    Trả về số sự kiện đã gửi."""
+    failures: list[BaseException] = []
+    nxt = next(pending, None)
+    sent = saves = 0
+    next_save = clock() + 1
+    while True:
+        cutoff = sim_now(clock(), t0_sim, t0_wall, ALPHA).replace(microsecond=0)
+        # Lúc phát dồn, vẫn dừng gửi mỗi giây để lưu tiến độ
+        while nxt is not None and nxt.time <= cutoff and clock() < next_save:
+            producer.send(nxt.topic, key=nxt.key, value=nxt.value).add_errback(failures.append)
+            sent += 1
+            nxt = next(pending, None)
+        if clock() >= next_save or nxt is None:
+            producer.flush()
+            if failures:
+                raise DeliveryError(f"{len(failures)} sự kiện gửi lỗi") from failures[0]
+            save_state(state_path, State(t0_wall, t0_sim, sent_until(cutoff, nxt)))
+            next_save = clock() + 1
+            saves += 1
+            if saves % 10 == 0:
+                print(f"{cutoff}: đã gửi {sent} sự kiện")
+            if nxt is None:
+                return sent
+            continue
+        sleep(max(0.0, min(next_save, wall_time(nxt.time, t0_sim, t0_wall, ALPHA)) - clock()))
 
 
 # Hai hàm dưới import thư viện Kafka bên trong: job nạp sẵn (jobs/preload.py) dùng tx_events
@@ -164,41 +244,38 @@ def replay(
 ) -> None:
     from kafka import KafkaProducer
 
+    # Bản tin chỉ được xác nhận khi mọi bản sao đang đồng bộ (ít nhất min.insync.replicas) đã ghi;
+    # gửi lỗi (broker dừng, partition đổi leader) thì gửi lại, mỗi kết nối một yêu cầu để giữ thứ
+    # tự trong partition
     producer = KafkaProducer(
         bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS,
         key_serializer=lambda k: str(k).encode(),
         value_serializer=lambda v: json.dumps(v).encode(),
         linger_ms=20,
-        acks=1,
+        acks="all",
+        retries=30,
+        retry_backoff_ms=1000,
+        max_in_flight_requests_per_connection=1,
     )
-    resume = load_state(state_path)
-    t0_sim = resume or SIM_START + timedelta(days=first_day)
-    t0_wall = time.time()
-    print(f"Phát từ {t0_sim} đến hết ngày {days - 1}, α = {ALPHA}")
-
-    pending = events(prepared, days, sample, resume, sources, first_day)
-    nxt = next(pending, None)
-    sent = 0
-    next_save = t0_wall + 1
-    while True:
-        now = time.time()
-        cutoff = sim_now(now, t0_sim, t0_wall, ALPHA).replace(microsecond=0)
-        while nxt is not None and nxt.time <= cutoff:
-            producer.send(nxt.topic, key=nxt.key, value=nxt.value)
-            sent += 1
-            nxt = next(pending, None)
-        if now >= next_save or nxt is None:
-            # Chỉ lưu tiến độ khi Kafka đã xác nhận mọi sự kiện có thời gian ≤ cutoff
-            producer.flush()
-            save_state(state_path, cutoff)
-            next_save += 1
-            if int(now - t0_wall) % 10 == 0:
-                print(f"{cutoff}: đã gửi {sent} sự kiện")
-            if nxt is None:
-                break
-        wake = min(next_save, wall_time(nxt.time, t0_sim, t0_wall, ALPHA))
-        time.sleep(max(0.0, wake - time.time()))
-    producer.flush()
+    state = load_state(state_path)
+    if state is None:
+        t0_wall, t0_sim, after = time.time(), SIM_START + timedelta(days=first_day), None
+    else:
+        t0_wall, t0_sim, after = state.t0_wall, state.t0_sim, state.sent
+    t0 = datetime.fromtimestamp(t0_wall, timezone.utc)
+    print(
+        f"Phát từ {sim_now(time.time(), t0_sim, t0_wall, ALPHA):{FMT}} đến hết ngày {days - 1}, "
+        f"α = {ALPHA}; T0 = {t0:{FMT}} UTC ↔ {t0_sim:{FMT}}, đã phát tới {after or '-'}"
+    )
+    sent = run(
+        producer,
+        events(prepared, days, sample, after, sources, first_day),
+        state_path,
+        t0_wall,
+        t0_sim,
+        time.time,
+        time.sleep,
+    )
     producer.close()
     print(f"Xong: {sent} sự kiện")
 

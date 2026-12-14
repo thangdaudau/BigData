@@ -14,6 +14,17 @@ spec:
       valuesObject:
         spark:
           jobNamespaces: [fraud]
+        # Mọi lệnh tạo SparkApplication đi qua webhook: 2 bản trên 2 máy khác nhau,
+        # một máy dừng thì bản còn lại vẫn nhận lệnh
+        webhook:
+          replicas: 2
+          topologySpreadConstraints:
+            - maxSkew: 1
+              topologyKey: kubernetes.io/hostname
+              whenUnsatisfiable: DoNotSchedule
+          podDisruptionBudget:
+            enable: true
+            minAvailable: 1
   destination:
     server: https://kubernetes.default.svc
     namespace: fraud

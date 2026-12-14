@@ -48,7 +48,7 @@ Ngoài thư mục này còn `../.kube-linter.yaml` (quy tắc của kube-linter)
 | `kafka` | `kubernetes/kafka/` | Cụm Kafka 4.3.2: 3 node, mỗi node vừa là controller KRaft vừa là broker; 3 topic, mỗi topic 3 partition, 3 bản sao |
 | `mongodb-operator` | chart `mongodb-kubernetes` 1.17.0 | Operator MongoDB |
 | `mongodb` | `kubernetes/mongodb/` | Replica set MongoDB 7.0.14 gồm 3 thành viên, user `fraud` |
-| `spark-operator` | chart `spark-operator` 2.6.1 của Kubeflow (Spark 4.2.1) | Spark Operator, ServiceAccount `spark-operator-spark` cho driver |
+| `spark-operator` | chart `spark-operator` 2.6.1 của Kubeflow (Spark 4.2.1) | Spark Operator, ServiceAccount `spark-operator-spark` cho driver; webhook 2 bản trên 2 máy khác nhau |
 | `fraud` | `kubernetes/apps/` | Speed Layer, bộ điều phối, dashboard |
 
 Các Application đồng bộ song song. Tài nguyên tùy biến (vd `Kafka`) áp thất bại khi operator của nó chưa cài xong; Argo CD thử lại theo `retry` (sau 30 giây, nhân đôi mỗi lần, tối đa 10 phút) tới khi thành công.

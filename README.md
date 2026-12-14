@@ -167,7 +167,7 @@ uv run --group dashboard streamlit run src/fraud_lambda/dashboard/app.py
 
 - `REPLAY_ALPHA` của bộ phát lại lấy từ phiên shell, của container Spark lấy khi bật compose (`REPLAY_ALPHA=... docker compose up -d`); hai giá trị phải bằng nhau. Chạy thử đặt α lớn hơn 382 để lượt chạy ngắn lại.
 - `--days N` chỉ phát N ngày đầu, `--sample F` chỉ phát giao dịch của tỷ lệ F khách hàng.
-- Bộ phát lại lưu thời gian mô phỏng đã phát vào `data/replay/state.json` (đổi bằng `--state`). Dừng thành phần nào thì chạy lại lệnh của thành phần đó.
+- Bộ phát lại lưu mốc T0 (giờ thật và thời gian mô phỏng lúc khởi động lần đầu) cùng thời gian mô phỏng đã phát tới vào `data/replay/state.json` (đổi bằng `--state`). Chạy lại, nó phát dồn các sự kiện đã quá giờ theo T0 rồi theo nhịp thường; phát một lượt mới từ đầu thì xóa file này. Dừng thành phần nào thì chạy lại lệnh của thành phần đó.
 
 ## 8. Triển khai trên AWS
 

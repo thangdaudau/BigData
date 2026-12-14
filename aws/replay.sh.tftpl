@@ -19,8 +19,9 @@ REPLAY_ALPHA=${alpha}
 PYTHONUNBUFFERED=1
 EOF
 
-# Mỗi lần khởi động: kéo dữ liệu nguồn ${source} từ S3 (chỉ phần còn thiếu), rồi phát tiếp từ file
-# tiến độ. Kafka chưa sẵn sàng hay dữ liệu chưa có thì lỗi, systemd chạy lại sau 10 giây.
+# Mỗi lần khởi động: kéo dữ liệu nguồn ${source} từ S3 (chỉ phần còn thiếu), rồi phát tiếp theo file
+# tiến độ (đồng hồ neo ở T0 của lần phát đầu). Kafka chưa sẵn sàng, dữ liệu chưa có hay bản tin
+# gửi lỗi sau các lần gửi lại thì bộ phát lại thoát lỗi, systemd chạy lại sau 10 giây.
 cat > /etc/systemd/system/fraud-replay.service <<EOF
 [Unit]
 Description=Bộ phát lại nguồn ${source}
