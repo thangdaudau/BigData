@@ -14,7 +14,7 @@ from fraud_lambda.features import (
     terminal_features,
     time_features,
 )
-from fraud_lambda.jobs.speed import PRIOR_SCHEMA, merge_prior
+from fraud_lambda.jobs.speed import PRIOR_SCHEMA, SPEED_SQL_CONF, merge_prior
 from fraud_lambda.schema import CUSTOMER_FEATURES, TERMINAL_FEATURES
 
 TX_SCHEMA = "tx_id string, customer_id string, event_time timestamp, amount double"
@@ -97,6 +97,37 @@ def test_merged_prior_gives_same_features(spark: SparkSession) -> None:
     for tx_id, feats in want.items():
         for name in CUSTOMER_FEATURES:
             assert got[tx_id][name] == pytest.approx(feats[name], rel=1e-9), (tx_id, name)
+
+
+def test_customer_features_keep_customer_partitioning(
+    spark: SparkSession, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Đầu vào đã chia theo customer_id (như Speed Layer) thì tính đặc trưng khách hàng không
+    chia lại dữ liệu: kế hoạch không có Exchange nào ngoài các lần chia đầu vào."""
+    n = int(spark.conf.get("spark.sql.shuffle.partitions") or "1")
+    rows = random_tx(9, 300)
+    last_day = SIM_START + timedelta(days=8)
+    df = spark.createDataFrame(rows, TX_SCHEMA)
+    prior_rows = hourly_aggregates(df.where(F.col("event_time") < F.lit(last_day))).collect()
+    prior = spark.createDataFrame(prior_rows, PRIOR_SCHEMA)
+    today = df.where(F.col("event_time") >= F.lit(last_day))
+    old = {k: spark.conf.get(k) for k in SPEED_SQL_CONF}
+    for k, v in SPEED_SQL_CONF.items():
+        spark.conf.set(k, v)
+    try:
+        out = customer_features(
+            today.repartition(n, "customer_id"), prior.repartition(n, "customer_id")
+        )
+        out.explain()
+        plan = capsys.readouterr().out
+    finally:
+        for k, v in old.items():
+            if v is None:
+                spark.conf.unset(k)
+            else:
+                spark.conf.set(k, v)
+    assert "Exchange hashpartitioning(customer_id" in plan
+    assert "ENSURE_REQUIREMENTS" not in plan, plan
 
 
 def test_batch_and_speed_give_same_features(spark: SparkSession) -> None:

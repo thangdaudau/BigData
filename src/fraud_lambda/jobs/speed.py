@@ -50,15 +50,18 @@ from fraud_lambda.schema import (
     TERMINAL_FEATURES,
 )
 
-# Mỗi micro-batch chia theo khách hàng thành `defaultParallelism` partition (tổng số core của các
-# executor): tra MongoDB, tính đặc trưng, chấm điểm và ghi kết quả chạy song song trên executor,
-# driver chỉ lập kế hoạch và gom số liệu đo của từng partition. AQE tắt để số partition giữ đúng
-# như đặt; phép nối không broadcast vì broadcast gom bảng về driver. Whole-stage codegen tắt: với
-# vài nghìn dòng, biên dịch mã sinh ra cho từng kế hoạch tốn hơn phần tính toán nó tiết kiệm được.
+# Mỗi micro-batch chia theo khách hàng một lần thành `defaultParallelism` partition (tổng số core
+# của các executor): tra MongoDB, tính đặc trưng, chấm điểm và ghi kết quả chạy song song trên
+# executor, trên chính các partition đó; driver chỉ lập kế hoạch và gom số liệu đo của từng
+# partition. AQE tắt để số partition giữ đúng như đặt. Phép nối và gom nhóm theo (customer_id, …)
+# dùng luôn cách chia theo customer_id (requireAllClusterKeysForCoPartition = false). Chỉ bảng
+# terminal (vài nghìn dòng) được broadcast. Whole-stage codegen tắt: với vài nghìn dòng, biên dịch
+# mã sinh ra cho từng kế hoạch tốn hơn phần tính toán nó tiết kiệm được.
 SPEED_SQL_CONF = {
     "spark.sql.adaptive.enabled": "false",
     "spark.sql.autoBroadcastJoinThreshold": "-1",
     "spark.sql.codegen.wholeStage": "false",
+    "spark.sql.requireAllClusterKeysForCoPartition": "false",
 }
 
 PRIOR_SCHEMA = StructType(
@@ -76,7 +79,9 @@ TERMINAL_SCHEMA = StructType(
         *[StructField(c, DoubleType()) for c in TERMINAL_FEATURES],
     ]
 )
-SEEN_SCHEMA = StructType([StructField("tx_id", StringType())])
+SEEN_SCHEMA = StructType(
+    [StructField("customer_id", StringType()), StructField("tx_id", StringType())]
+)
 # Số liệu đo của một partition khi ghi kết quả: số giao dịch, số đếm độ trễ theo ô (JSON), thời
 # gian hai bước ghi
 WRITE_STATS_SCHEMA = StructType(
@@ -213,10 +218,10 @@ def prior_hourly(
 
 def seen_partition(batch_id: int, n_seen: Accumulator[int], batches: ArrowBatches) -> ArrowBatches:
     """Mã giao dịch của partition đã được micro-batch trước ghi vào `scored_transactions`."""
-    ids = [r["tx_id"] for r in partition_rows(batches)]
-    seen = serving.scored_before(ids, batch_id) if ids else []
+    customer = {r["tx_id"]: r["customer_id"] for r in partition_rows(batches)}
+    seen = serving.scored_before(list(customer), batch_id) if customer else []
     n_seen.add(len(seen))
-    yield arrow_batch([{"tx_id": s} for s in seen], SEEN_SCHEMA)
+    yield arrow_batch([{"customer_id": customer[s], "tx_id": s} for s in seen], SEEN_SCHEMA)
 
 
 def prior_partition(
@@ -334,9 +339,41 @@ def process_source(spark: SparkSession, kafka_rows: DataFrame, source: str, batc
     topic = TX_TOPIC[source]
     msgs = parse(kafka_rows.where(F.col("topic") == topic), topic)
     msgs = msgs.drop("partition")
-    # Bộ phát chạy lại thì Kafka có bản tin lặp: bỏ trùng trong micro-batch
-    tx = normalize(msgs, source).valid.dropDuplicates(["tx_id"])
+    # Bộ phát chạy lại thì Kafka có bản tin lặp: bỏ trùng trong micro-batch, ngay trên các
+    # partition chia theo khách (mã giao dịch thuộc đúng một khách)
+    tx = (
+        normalize(msgs, source)
+        .valid.repartition(spark.sparkContext.defaultParallelism, "customer_id")
+        .dropDuplicates(["customer_id", "tx_id"])
+    )
     return score_source(spark, tx, source, batch_id)
+
+
+def speed_features(
+    tx: DataFrame, source: str, batch_id: int, t_batch: int, counts: dict[str, Accumulator[int]]
+) -> DataFrame:
+    """Đặc trưng của các giao dịch chưa chấm trong `tx`. `tx` đã chia theo customer_id; các bước
+    tra MongoDB chạy trong từng partition, mỗi khách nằm trong đúng một partition."""
+    n = tx.sparkSession.sparkContext.defaultParallelism
+    # Giao dịch lặp đã chấm ở micro-batch trước: giữ kết quả cũ, không chấm và cộng lại
+    seen = tx.select("customer_id", "tx_id").mapInArrow(
+        partial(seen_partition, batch_id, counts["n_seen"]), SEEN_SCHEMA
+    )
+    fresh = tx.join(seen, ["customer_id", "tx_id"], "left_anti")
+    keys = (
+        fresh.select("customer_id", F.date_trunc("hour", "event_time").alias("hour"))
+        .distinct()
+        .repartition(n, "customer_id")
+    )
+    prior = keys.mapInArrow(partial(prior_partition, t_batch, batch_id, counts), PRIOR_SCHEMA)
+    terminal = None
+    if source == "A":
+        terminal = F.broadcast(
+            fresh.select("terminal_id", F.to_date("event_time").alias("day"))
+            .distinct()
+            .mapInArrow(terminal_partition, TERMINAL_SCHEMA)
+        )
+    return build_features(fresh, prior, terminal)
 
 
 def score_source(spark: SparkSession, tx: DataFrame, source: str, batch_id: int) -> int:
@@ -344,29 +381,11 @@ def score_source(spark: SparkSession, tx: DataFrame, source: str, batch_id: int)
     sc = spark.sparkContext
     n = sc.defaultParallelism
     counts = {k: sc.accumulator(0) for k in ("n_seen", "n_customers", "n_prior", "n_prior_merged")}
-    # Giao dịch lặp đã chấm ở micro-batch trước: giữ kết quả cũ, không chấm và cộng lại
-    seen = tx.select("tx_id").mapInArrow(
-        partial(seen_partition, batch_id, counts["n_seen"]), SEEN_SCHEMA
-    )
-    tx = tx.join(seen, "tx_id", "left_anti").persist()
+    # Giữ cách chia theo khách cho mọi bước sau và chặn bộ tối ưu đẩy phép nối xuống dưới nó
+    tx = tx.persist()
     try:
-        # Mỗi khách nằm trong đúng một partition khi tra tổng hợp giờ
-        keys = (
-            tx.select("customer_id", F.date_trunc("hour", "event_time").alias("hour"))
-            .distinct()
-            .repartition(n, "customer_id")
-        )
-        prior = keys.mapInArrow(
-            partial(prior_partition, serving.get_t_batch(), batch_id, counts), PRIOR_SCHEMA
-        )
-        terminal = None
-        if source == "A":
-            terminal = (
-                tx.select("terminal_id", F.to_date("event_time").alias("day"))
-                .distinct()
-                .mapInArrow(terminal_partition, TERMINAL_SCHEMA)
-            )
-        scored, version = score(build_features(tx, prior, terminal), source)
+        feats = speed_features(tx, source, batch_id, serving.get_t_batch(), counts)
+        scored, version = score(feats, source)
         columns = [*SILVER_COLUMNS[source], "kafka_ts", *COMPUTED_FEATURES[source], "risk_score"]
         now = datetime.now(timezone.utc).replace(tzinfo=None)
         parts = (

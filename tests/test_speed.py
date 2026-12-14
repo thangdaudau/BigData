@@ -1,9 +1,11 @@
+import re
 from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
+from pyspark.sql import SparkSession
 
-from fraud_lambda.jobs.speed import merge_prior, without_batch
+from fraud_lambda.jobs.speed import SPEED_SQL_CONF, merge_prior, speed_features, without_batch
 from fraud_lambda.serving import Laps
 
 HOUR = datetime(2018, 5, 1, 10)
@@ -85,3 +87,53 @@ def test_laps_accumulate_per_step() -> None:
     laps("a")
     assert set(laps.steps) == {"a", "b"}
     assert all(v >= 0 for v in laps.steps.values())
+
+
+def test_speed_plan_partitions_by_customer_once(
+    spark: SparkSession, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Giao dịch chia theo khách một lần; chỉ các bảng tra nhỏ (giao dịch đã chấm, tổng hợp giờ
+    đã gộp, cặp terminal–ngày) được chia lại, bước ghi không chia lại."""
+    sc = spark.sparkContext
+    n = sc.defaultParallelism
+    keys = ["spark.sql.shuffle.partitions", *SPEED_SQL_CONF]
+    old = {k: spark.conf.get(k) for k in keys}
+    spark.conf.set("spark.sql.shuffle.partitions", str(n))
+    for k, v in SPEED_SQL_CONF.items():
+        spark.conf.set(k, v)
+    tx = (
+        spark.createDataFrame(
+            [("A:1", "c1", HOUR, 5.0, 7)],
+            "tx_id string, customer_id string, event_time timestamp, amount double, "
+            "terminal_id bigint",
+        )
+        .repartition(n, "customer_id")
+        .dropDuplicates(["customer_id", "tx_id"])
+        .persist()
+    )
+    try:
+        counts = {k: sc.accumulator(0) for k in ("n_seen", "n_customers", "n_prior")}
+        counts["n_prior_merged"] = sc.accumulator(0)
+        feats = speed_features(tx, "A", 1, 0, counts)
+        feats.repartition(n, "customer_id").explain()
+        plan = capsys.readouterr().out
+    finally:
+        tx.unpersist()
+        for k, v in old.items():
+            if v is None:
+                spark.conf.unset(k)
+            else:
+                spark.conf.set(k, v)
+    exchanges = re.findall(
+        r"\+- Exchange hashpartitioning\(([a-z_]+)#.*?(\w+), \[plan_id=(\d+)", plan
+    )
+    by_kind = {(col, origin) for col, origin, _ in exchanges}
+    assert by_kind == {
+        ("customer_id", "REPARTITION_BY_NUM"),  # chia giao dịch đầu vào (persist)
+        ("customer_id", "ENSURE_REQUIREMENTS"),  # giao dịch đã chấm
+        ("p_customer", "ENSURE_REQUIREMENTS"),  # tổng hợp giờ đã gộp
+        ("terminal_id", "ENSURE_REQUIREMENTS"),  # cặp terminal–ngày, rồi broadcast
+    }, plan
+    assert len({pid for _, origin, pid in exchanges if origin == "REPARTITION_BY_NUM"}) == 1, plan
+    # Bước ghi (repartition theo khách) không chia lại: không có Exchange trên phép nối terminal
+    assert "Exchange" not in plan.split("BroadcastHashJoin")[0], plan

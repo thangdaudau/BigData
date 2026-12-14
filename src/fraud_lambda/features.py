@@ -85,7 +85,7 @@ def customer_features(tx: DataFrame, prior_hourly: DataFrame) -> DataFrame:
             & (p["p_h"] <= t["h"])
             & (p["p_h"] >= t["h"] - MAX_WINDOW_HOURS),
         )
-        .groupBy("tx_id")
+        .groupBy("customer_id", "tx_id")
         .agg(*_window_sums(F.col("h"), F.col("p_h"), F.col("p_nb"), F.col("p_amt")))
     )
     o = t.select(
@@ -101,12 +101,12 @@ def customer_features(tx: DataFrame, prior_hourly: DataFrame) -> DataFrame:
             & (o["o_time"] <= t["event_time"])
             & (o["o_h"] >= t["h"] - MAX_WINDOW_HOURS),
         )
-        .groupBy("tx_id")
+        .groupBy("customer_id", "tx_id")
         .agg(*_window_sums(F.col("h"), F.col("o_h"), F.lit(1), F.col("o_amt")))
     )
     totals = (
         from_tx.unionByName(from_prior)
-        .groupBy("tx_id")
+        .groupBy("customer_id", "tx_id")
         .agg(
             *[F.sum(f"nb_{n}").alias(f"nb_{n}") for n in WINDOWS],
             *[F.sum(f"amt_{n}").alias(f"amt_{n}") for n in WINDOWS],
@@ -117,12 +117,17 @@ def customer_features(tx: DataFrame, prior_hourly: DataFrame) -> DataFrame:
         feats[f"CUSTOMER_ID_NB_TX_{n}DAY_WINDOW"] = F.col(f"nb_{n}").cast("double")
         # Cửa sổ luôn chứa chính giao dịch nên số giao dịch ≥ 1
         feats[f"CUSTOMER_ID_AVG_AMOUNT_{n}DAY_WINDOW"] = F.col(f"amt_{n}") / F.col(f"nb_{n}")
-    out = tx.join(totals, "tx_id").withColumns(feats)
+    # Gom nhóm và nối theo (customer_id, tx_id): dữ liệu đã chia theo khách (Speed Layer) thì
+    # không phải chia lại
+    sums = [*[f"nb_{n}" for n in WINDOWS], *[f"amt_{n}" for n in WINDOWS]]
+    rest = [c for c in tx.columns if c != "tx_id"]
+    out = tx.join(totals, ["customer_id", "tx_id"]).select("tx_id", *rest, *sums)
+    out = out.withColumns(feats)
     out = out.withColumn(
         "CUSTOMER_ID_AMOUNT_RATIO_30DAY_WINDOW",
         F.col("amount") / F.col("CUSTOMER_ID_AVG_AMOUNT_30DAY_WINDOW"),
     )
-    return out.drop(*[f"nb_{n}" for n in WINDOWS], *[f"amt_{n}" for n in WINDOWS])
+    return out.drop(*sums)
 
 
 def label_table(bronze_labels: DataFrame) -> DataFrame:
