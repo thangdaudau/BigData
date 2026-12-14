@@ -15,7 +15,7 @@ Các Terraform plugin (dạng binary) được gọi là các provider, các pro
 - Scope: Xác định cơ sở hạ tầng cho dự án.
 - Author: Viết cấu hình cho hạ tầng.
 - Initialize (`terraform init`): Cài đặt các plugin mà Terraform cần để quản lý hạ tầng.
-- Plan (`terraform plan`): So cấu hình với tệp trạng thái và hạ tầng thật, in ra danh sách tài nguyên sẽ tạo, sửa, xóa. Bước này chưa thay đổi gì.
+- Plan (`terraform plan`): So cấu hình (code) và hạ tầng thật, in ra danh sách tài nguyên sẽ tạo, sửa, xóa. Bước này chưa thay đổi gì.
 - Apply (`terraform apply`): In lại danh sách của Plan, hỏi xác nhận, thực hiện danh sách đó rồi ghi kết quả vào tệp trạng thái.
 
 Terraform theo dõi hạ tầng thật bằng một cái tệp trạng thái (state file), tệp này đóng vai trò là nguồn của chân lý (source of truth) cho môi trường, tức bộ hạ tầng mà thư mục cấu hình này quản lý (ở đây: các tài nguyên trong tài khoản AWS, vùng Singapore). Terraform sẽ sử dụng cái tệp trạng thái này để xác định những thay đổi tới hạ tầng để khớp với cấu hình (Author) trên. [^1]
