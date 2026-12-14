@@ -1,4 +1,5 @@
-"""Tính đặc trưng thời gian, khách hàng, terminal (Batch và Speed cùng gọi).
+"""Tính đặc trưng thời gian, khách hàng, terminal (Batch và Speed cùng dùng; đặc trưng khách hàng
+có thêm bản Python cho từng partition của Speed Layer).
 
 Định nghĩa ở notes/summary.md, mục 2.4. Cửa sổ khách hàng n ngày của giao dịch tại thời điểm t,
 thuộc giờ h, gồm mọi giao dịch của khách từ đầu giờ h - (24n - 1) đến t, kể cả giao dịch hiện tại.
@@ -6,7 +7,9 @@ thuộc giờ h, gồm mọi giao dịch của khách từ đầu giờ h - (24n
 
 from __future__ import annotations
 
-from datetime import timedelta
+from collections import defaultdict
+from datetime import datetime, timedelta
+from typing import Any
 
 from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
@@ -21,6 +24,7 @@ from fraud_lambda.config import (
 from fraud_lambda.schema import TERMINAL_FEATURES, TIME_FORMAT
 
 MAX_WINDOW_HOURS = 24 * max(WINDOWS) - 1
+EPOCH = datetime(1970, 1, 1)
 
 
 def hour_of(ts: Column) -> Column:
@@ -85,7 +89,7 @@ def customer_features(tx: DataFrame, prior_hourly: DataFrame) -> DataFrame:
             & (p["p_h"] <= t["h"])
             & (p["p_h"] >= t["h"] - MAX_WINDOW_HOURS),
         )
-        .groupBy("customer_id", "tx_id")
+        .groupBy("tx_id")
         .agg(*_window_sums(F.col("h"), F.col("p_h"), F.col("p_nb"), F.col("p_amt")))
     )
     o = t.select(
@@ -101,12 +105,12 @@ def customer_features(tx: DataFrame, prior_hourly: DataFrame) -> DataFrame:
             & (o["o_time"] <= t["event_time"])
             & (o["o_h"] >= t["h"] - MAX_WINDOW_HOURS),
         )
-        .groupBy("customer_id", "tx_id")
+        .groupBy("tx_id")
         .agg(*_window_sums(F.col("h"), F.col("o_h"), F.lit(1), F.col("o_amt")))
     )
     totals = (
         from_tx.unionByName(from_prior)
-        .groupBy("customer_id", "tx_id")
+        .groupBy("tx_id")
         .agg(
             *[F.sum(f"nb_{n}").alias(f"nb_{n}") for n in WINDOWS],
             *[F.sum(f"amt_{n}").alias(f"amt_{n}") for n in WINDOWS],
@@ -117,17 +121,53 @@ def customer_features(tx: DataFrame, prior_hourly: DataFrame) -> DataFrame:
         feats[f"CUSTOMER_ID_NB_TX_{n}DAY_WINDOW"] = F.col(f"nb_{n}").cast("double")
         # Cửa sổ luôn chứa chính giao dịch nên số giao dịch ≥ 1
         feats[f"CUSTOMER_ID_AVG_AMOUNT_{n}DAY_WINDOW"] = F.col(f"amt_{n}") / F.col(f"nb_{n}")
-    # Gom nhóm và nối theo (customer_id, tx_id): dữ liệu đã chia theo khách (Speed Layer) thì
-    # không phải chia lại
-    sums = [*[f"nb_{n}" for n in WINDOWS], *[f"amt_{n}" for n in WINDOWS]]
-    rest = [c for c in tx.columns if c != "tx_id"]
-    out = tx.join(totals, ["customer_id", "tx_id"]).select("tx_id", *rest, *sums)
-    out = out.withColumns(feats)
+    out = tx.join(totals, "tx_id").withColumns(feats)
     out = out.withColumn(
         "CUSTOMER_ID_AMOUNT_RATIO_30DAY_WINDOW",
         F.col("amount") / F.col("CUSTOMER_ID_AVG_AMOUNT_30DAY_WINDOW"),
     )
-    return out.drop(*sums)
+    return out.drop(*[f"nb_{n}" for n in WINDOWS], *[f"amt_{n}" for n in WINDOWS])
+
+
+def customer_feature_rows(
+    tx: list[dict[str, Any]], prior_hourly: list[dict[str, Any]]
+) -> list[dict[str, float]]:
+    """customer_features tính bằng Python cho các giao dịch `tx` (customer_id, event_time, amount)
+    khi đã có đủ giao dịch và tổng hợp giờ (customer_id, hour, nb_tx, sum_amount) của mỗi khách
+    trong `tx`; kết quả theo thứ tự của `tx`. Speed Layer dùng trong từng partition."""
+    prior: dict[str, list[tuple[int, int, float]]] = defaultdict(list)
+    for p in prior_hourly:
+        prior[p["customer_id"]].append((_hour_of(p["hour"]), p["nb_tx"], p["sum_amount"]))
+    same: dict[str, list[tuple[datetime, int, float]]] = defaultdict(list)
+    for o in tx:
+        same[o["customer_id"]].append((o["event_time"], _hour_of(o["event_time"]), o["amount"]))
+    out: list[dict[str, float]] = []
+    for t in tx:
+        cust, h = t["customer_id"], _hour_of(t["event_time"])
+        feats: dict[str, float] = {}
+        for n in WINDOWS:
+            lo = h - (24 * n - 1)
+            nb, amt = 0, 0.0
+            for p_h, p_nb, p_amt in prior[cust]:
+                if lo <= p_h <= h:
+                    nb += p_nb
+                    amt += p_amt
+            for o_time, o_h, o_amt in same[cust]:
+                if o_time <= t["event_time"] and o_h >= lo:
+                    nb += 1
+                    amt += o_amt
+            feats[f"CUSTOMER_ID_NB_TX_{n}DAY_WINDOW"] = float(nb)
+            feats[f"CUSTOMER_ID_AVG_AMOUNT_{n}DAY_WINDOW"] = amt / nb
+        feats["CUSTOMER_ID_AMOUNT_RATIO_30DAY_WINDOW"] = (
+            t["amount"] / feats["CUSTOMER_ID_AVG_AMOUNT_30DAY_WINDOW"]
+        )
+        out.append(feats)
+    return out
+
+
+def _hour_of(ts: datetime) -> int:
+    """Số giờ tính từ epoch của thời điểm UTC không kèm múi giờ, như _hour_index."""
+    return int((ts - EPOCH).total_seconds() // 3600)
 
 
 def label_table(bronze_labels: DataFrame) -> DataFrame:

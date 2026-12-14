@@ -9,12 +9,13 @@ from pyspark.sql import functions as F
 from fraud_lambda.config import SIM_START
 from fraud_lambda.features import (
     build_features,
+    customer_feature_rows,
     customer_features,
     hourly_aggregates,
     terminal_features,
     time_features,
 )
-from fraud_lambda.jobs.speed import PRIOR_SCHEMA, SPEED_SQL_CONF, merge_prior
+from fraud_lambda.jobs.speed import PRIOR_SCHEMA, merge_prior
 from fraud_lambda.schema import CUSTOMER_FEATURES, TERMINAL_FEATURES
 
 TX_SCHEMA = "tx_id string, customer_id string, event_time timestamp, amount double"
@@ -99,35 +100,41 @@ def test_merged_prior_gives_same_features(spark: SparkSession) -> None:
             assert got[tx_id][name] == pytest.approx(feats[name], rel=1e-9), (tx_id, name)
 
 
-def test_customer_features_keep_customer_partitioning(
-    spark: SparkSession, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """Đầu vào đã chia theo customer_id (như Speed Layer) thì tính đặc trưng khách hàng không
-    chia lại dữ liệu: kế hoạch không có Exchange nào ngoài các lần chia đầu vào."""
-    n = int(spark.conf.get("spark.sql.shuffle.partitions") or "1")
-    rows = random_tx(9, 300)
-    last_day = SIM_START + timedelta(days=8)
-    df = spark.createDataFrame(rows, TX_SCHEMA)
-    prior_rows = hourly_aggregates(df.where(F.col("event_time") < F.lit(last_day))).collect()
-    prior = spark.createDataFrame(prior_rows, PRIOR_SCHEMA)
-    today = df.where(F.col("event_time") >= F.lit(last_day))
-    old = {k: spark.conf.get(k) for k in SPEED_SQL_CONF}
-    for k, v in SPEED_SQL_CONF.items():
-        spark.conf.set(k, v)
-    try:
-        out = customer_features(
-            today.repartition(n, "customer_id"), prior.repartition(n, "customer_id")
+def test_python_customer_features_match_spark(spark: SparkSession) -> None:
+    """Speed Layer tính đặc trưng khách hàng bằng Python trong từng partition: cùng kết quả với
+    customer_features (Batch), với tổng hợp giờ gốc lẫn đã gộp."""
+    rows = random_tx(35, 3000, seed=3)
+    micro = rows[-60:]
+    start = micro[0][2]
+    prior_rows = [
+        r.asDict()
+        for r in hourly_aggregates(
+            spark.createDataFrame([r for r in rows if r[2] < start], TX_SCHEMA)
+        ).collect()
+    ]
+    want = features_by_id(
+        customer_features(
+            spark.createDataFrame(micro, TX_SCHEMA),
+            spark.createDataFrame(
+                [tuple(r[c] for c in PRIOR_SCHEMA.fieldNames()) for r in prior_rows], PRIOR_SCHEMA
+            ),
         )
-        out.explain()
-        plan = capsys.readouterr().out
-    finally:
-        for k, v in old.items():
-            if v is None:
-                spark.conf.unset(k)
-            else:
-                spark.conf.set(k, v)
-    assert "Exchange hashpartitioning(customer_id" in plan
-    assert "ENSURE_REQUIREMENTS" not in plan, plan
+    )
+    keys = ("tx_id", "customer_id", "event_time", "amount")
+    tx: list[dict[str, Any]] = [dict(zip(keys, r, strict=True)) for r in micro]
+    tx_hours: dict[str, list[datetime]] = {}
+    for r in tx:
+        tx_hours.setdefault(r["customer_id"], []).append(
+            r["event_time"].replace(minute=0, second=0)
+        )
+    merged = merge_prior(prior_rows, {c: sorted(set(h)) for c, h in tx_hours.items()})
+    for prior in (prior_rows, merged):
+        got = customer_feature_rows(tx, prior)
+        assert len(got) == len(tx) == len(want)
+        for r, feats in zip(tx, got, strict=True):
+            assert set(feats) == set(CUSTOMER_FEATURES)
+            for name in CUSTOMER_FEATURES:
+                assert feats[name] == pytest.approx(want[r["tx_id"]][name], rel=1e-9), name
 
 
 def test_batch_and_speed_give_same_features(spark: SparkSession) -> None:
