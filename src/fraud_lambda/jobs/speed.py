@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
-from collections.abc import Callable
+import json
+from collections import Counter, defaultdict
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
+from functools import partial
 from typing import Any, cast
 
 import pyarrow as pa
 from pymongo import UpdateOne
 from pymongo.errors import BulkWriteError
+from pyspark import Accumulator
 from pyspark import util as pyspark_util
 from pyspark.ml import PipelineModel
 from pyspark.ml.functions import vector_to_array
@@ -47,19 +50,15 @@ from fraud_lambda.schema import (
     TERMINAL_FEATURES,
 )
 
-# Một micro-batch chỉ vài nghìn dòng nên xử lý trong một partition: dữ liệu vào và các bảng tra
-# từ Mongo đều gom về một partition, phép nhóm và phép nối khỏi chia lại dữ liệu (shuffle) và
-# khỏi broadcast (mỗi lần broadcast là một job riêng). AQE tắt vì kế hoạch AQE không mang theo
-# thông tin "một partition" sang bước sau. Whole-stage codegen tắt: với vài nghìn dòng, biên
-# dịch mã sinh ra cho từng kế hoạch tốn hơn phần tính toán nó tiết kiệm được. Bảng tra dựng từ
-# Arrow (local_frame) luôn đi qua RDD, executor mới giải mã: driver chỉ giữ các lô Arrow, không
-# chép bảng thành từng dòng trong mỗi kế hoạch dùng tới nó.
+# Mỗi micro-batch chia theo khách hàng thành `defaultParallelism` partition (tổng số core của các
+# executor): tra MongoDB, tính đặc trưng, chấm điểm và ghi kết quả chạy song song trên executor,
+# driver chỉ lập kế hoạch và gom số liệu đo của từng partition. AQE tắt để số partition giữ đúng
+# như đặt; phép nối không broadcast vì broadcast gom bảng về driver. Whole-stage codegen tắt: với
+# vài nghìn dòng, biên dịch mã sinh ra cho từng kế hoạch tốn hơn phần tính toán nó tiết kiệm được.
 SPEED_SQL_CONF = {
     "spark.sql.adaptive.enabled": "false",
     "spark.sql.autoBroadcastJoinThreshold": "-1",
-    "spark.sql.shuffle.partitions": "1",
     "spark.sql.codegen.wholeStage": "false",
-    "spark.sql.execution.arrow.localRelationThreshold": "0",
 }
 
 PRIOR_SCHEMA = StructType(
@@ -77,12 +76,22 @@ TERMINAL_SCHEMA = StructType(
         *[StructField(c, DoubleType()) for c in TERMINAL_FEATURES],
     ]
 )
+SEEN_SCHEMA = StructType([StructField("tx_id", StringType())])
+# Số liệu đo của một partition khi ghi kết quả: số giao dịch, số đếm độ trễ theo ô (JSON), thời
+# gian hai bước ghi
+WRITE_STATS_SCHEMA = StructType(
+    [
+        StructField("n", LongType()),
+        StructField("buckets", StringType()),
+        StructField("upsert_scored", DoubleType()),
+        StructField("inc_hourly", DoubleType()),
+    ]
+)
 
-# Kiểu Arrow của các kiểu cột trong hai bảng trên; thời điểm lưu trong Mongo là UTC không kèm
-# múi giờ, Spark hiểu theo múi giờ phiên (UTC)
+# Kiểu Arrow của các kiểu cột trên; thời điểm theo UTC như múi giờ phiên
 ARROW_TYPES: dict[str, pa.DataType] = {
     "string": pa.string(),
-    "timestamp": pa.timestamp("us"),
+    "timestamp": pa.timestamp("us", tz="UTC"),
     "bigint": pa.int64(),
     "double": pa.float64(),
     "date": pa.date32(),
@@ -91,10 +100,12 @@ ARROW_TYPES: dict[str, pa.DataType] = {
 # Mô hình hiện hành đã nạp: nguồn → (phiên bản, mô hình)
 _models: dict[str, tuple[str, PipelineModel]] = {}
 # Hai nguồn của một micro-batch xử lý song song: phần lớn thời gian mỗi nguồn là chờ JVM (tối
-# ưu kế hoạch, chạy job) và chờ Mongo, lúc đó luồng Python nhả GIL
+# ưu kế hoạch, chạy job), lúc đó luồng Python nhả GIL
 _pool = ThreadPoolExecutor(max_workers=2)
-# Các collection tổng hợp giờ trong cửa sổ của micro-batch (≈ 31 ngày) đọc song song
+# Trên executor: các collection tổng hợp giờ trong cửa sổ của partition (≈ 31 ngày) đọc song song
 _mongo_pool = ThreadPoolExecutor(max_workers=8)
+
+ArrowBatches = Iterator[pa.RecordBatch]
 
 
 def inherit_job_properties(f: Callable[[str], int]) -> Callable[[str], int]:
@@ -115,12 +126,19 @@ def current_model(source: str) -> tuple[str, PipelineModel] | None:
     return _models[source]
 
 
-def local_frame(spark: SparkSession, rows: list[dict[str, Any]], schema: StructType) -> DataFrame:
-    """Bảng nhỏ trên driver thành DataFrame một partition. Chuyển qua Arrow để executor đọc ngay
-    trong JVM; bảng tạo từ list Python phải nhờ một tiến trình Python ở executor giải mã."""
+def partition_rows(batches: ArrowBatches) -> list[dict[str, Any]]:
+    """Các dòng của một partition (mapInArrow); thời điểm về UTC không kèm múi giờ như MongoDB."""
+    return [
+        {k: v.replace(tzinfo=None) if isinstance(v, datetime) else v for k, v in row.items()}
+        for b in batches
+        for row in b.to_pylist()
+    ]
+
+
+def arrow_batch(rows: list[dict[str, Any]], schema: StructType) -> pa.RecordBatch:
+    """Lô Arrow trả về từ mapInArrow; thời điểm không kèm múi giờ được hiểu là UTC."""
     arrow_schema = pa.schema([(f.name, ARROW_TYPES[f.dataType.simpleString()]) for f in schema])
-    table = pa.Table.from_pylist(rows, schema=arrow_schema)
-    return spark.createDataFrame(table, schema).coalesce(1)
+    return pa.RecordBatch.from_pylist(rows, schema=arrow_schema)
 
 
 def merge_prior(
@@ -169,11 +187,11 @@ def without_batch(doc: dict[str, Any], batch_id: int) -> dict[str, Any] | None:
 
 
 def prior_hourly(
-    customers: list[str], first_hour: datetime, last_hour: datetime, batch_id: int
+    customers: list[str], first_hour: datetime, last_hour: datetime, t_batch: int, batch_id: int
 ) -> list[dict[str, Any]]:
-    """Tổng hợp theo giờ của các khách, hợp nhất theo `T_batch`: ngày ≤ T_batch lấy từ collection
+    """Tổng hợp theo giờ của các khách, hợp nhất theo `t_batch`: ngày ≤ t_batch lấy từ collection
     của Batch, ngày sau đó lấy từ collection của Speed Layer."""
-    t_batch_end = day_end(serving.get_t_batch())
+    t_batch_end = day_end(t_batch)
     lo = first_hour - timedelta(hours=MAX_WINDOW_HOURS)
     fields = {n: 1 for n in PRIOR_SCHEMA.fieldNames()} | {"_id": 0}
     query = {"customer_id": {"$in": customers}, "hour": {"$gte": lo, "$lte": last_hour}}
@@ -190,8 +208,46 @@ def prior_hourly(
     return [row for rows in _mongo_pool.map(read, days) for row in rows]
 
 
-def terminal_lookup(spark: SparkSession, keys: list[tuple[int, date]]) -> DataFrame:
-    ids = [serving.terminal_id_key(t, datetime(d.year, d.month, d.day)) for t, d in keys]
+# --- Các hàm chạy trên executor, mỗi lần gọi là một partition (mapInArrow) ---
+
+
+def seen_partition(batch_id: int, n_seen: Accumulator[int], batches: ArrowBatches) -> ArrowBatches:
+    """Mã giao dịch của partition đã được micro-batch trước ghi vào `scored_transactions`."""
+    ids = [r["tx_id"] for r in partition_rows(batches)]
+    seen = serving.scored_before(ids, batch_id) if ids else []
+    n_seen.add(len(seen))
+    yield arrow_batch([{"tx_id": s} for s in seen], SEEN_SCHEMA)
+
+
+def prior_partition(
+    t_batch: int, batch_id: int, counts: dict[str, Accumulator[int]], batches: ArrowBatches
+) -> ArrowBatches:
+    """Tổng hợp giờ đã gộp (merge_prior) của các khách trong partition; mỗi khách chỉ nằm trong
+    một partition. Dòng vào: (customer_id, hour) có giao dịch."""
+    tx_hours: dict[str, set[datetime]] = defaultdict(set)
+    for r in partition_rows(batches):
+        tx_hours[r["customer_id"]].add(r["hour"])
+    if not tx_hours:
+        return
+    hours = [h for hs in tx_hours.values() for h in hs]
+    rows = prior_hourly(list(tx_hours), min(hours), max(hours), t_batch, batch_id)
+    merged = merge_prior(rows, {c: sorted(h) for c, h in tx_hours.items()})
+    counts["n_customers"].add(len(tx_hours))
+    counts["n_prior"].add(len(rows))
+    counts["n_prior_merged"].add(len(merged))
+    yield arrow_batch(merged, PRIOR_SCHEMA)
+
+
+def terminal_partition(batches: ArrowBatches) -> ArrowBatches:
+    """Đặc trưng terminal theo (terminal_id, day) của partition."""
+    ids = [
+        serving.terminal_id_key(
+            r["terminal_id"], datetime(r["day"].year, r["day"].month, r["day"].day)
+        )
+        for r in partition_rows(batches)
+    ]
+    if not ids:
+        return
     rows = [
         {
             "terminal_id": doc["terminal_id"],
@@ -200,7 +256,27 @@ def terminal_lookup(spark: SparkSession, keys: list[tuple[int, date]]) -> DataFr
         }
         for doc in serving.db()[serving.TERMINAL].find({"_id": {"$in": ids}})
     ]
-    return local_frame(spark, rows, TERMINAL_SCHEMA)
+    yield arrow_batch(rows, TERMINAL_SCHEMA)
+
+
+def write_partition(batch_id: int, version: str | None, batches: ArrowBatches) -> ArrowBatches:
+    """Ghi giao dịch đã chấm của partition vào `scored_transactions` và cộng tổng hợp giờ; mọi
+    giao dịch của một khách nằm trong cùng partition, nên mỗi (khách, giờ) chỉ một lệnh `$inc`."""
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    docs: list[dict[str, Any]] = [
+        {"_id": r["tx_id"], **r, "model_version": version, "scored_at": now, "batch_id": batch_id}
+        for r in partition_rows(batches)
+    ]
+    if not docs:
+        return
+    laps = serving.Laps()
+    serving.upsert_many(serving.db()[serving.SCORED], docs)
+    laps("upsert_scored")
+    add_hourly_speed(docs, batch_id)
+    laps("inc_hourly")
+    latencies = [(now - cast(datetime, d["kafka_ts"])).total_seconds() for d in docs]
+    stats = {"n": len(docs), "buckets": json.dumps(serving.latency_buckets(latencies))}
+    yield arrow_batch([stats | laps.steps], WRITE_STATS_SCHEMA)
 
 
 def score(feats: DataFrame, source: str) -> tuple[DataFrame, str | None]:
@@ -259,70 +335,62 @@ def process_source(spark: SparkSession, kafka_rows: DataFrame, source: str, batc
     msgs = parse(kafka_rows.where(F.col("topic") == topic), topic)
     msgs = msgs.drop("partition")
     # Bộ phát chạy lại thì Kafka có bản tin lặp: bỏ trùng trong micro-batch
-    tx = normalize(msgs, source).valid.dropDuplicates(["tx_id"]).persist()
-    try:
-        return score_source(spark, tx, source, batch_id)
-    finally:
-        tx.unpersist()
+    tx = normalize(msgs, source).valid.dropDuplicates(["tx_id"])
+    return score_source(spark, tx, source, batch_id)
 
 
 def score_source(spark: SparkSession, tx: DataFrame, source: str, batch_id: int) -> int:
     laps = serving.Laps()
-    # Mã giao dịch, khách, giờ và (terminal, ngày) của micro-batch, lấy về driver trong một lần
-    key_cols = [F.col("customer_id"), F.date_trunc("hour", "event_time").alias("hour")]
-    if source == "A":
-        key_cols += [F.col("terminal_id"), F.to_date("event_time").alias("day")]
-    keys = tx.select("tx_id", *key_cols).collect()
+    sc = spark.sparkContext
+    n = sc.defaultParallelism
+    counts = {k: sc.accumulator(0) for k in ("n_seen", "n_customers", "n_prior", "n_prior_merged")}
     # Giao dịch lặp đã chấm ở micro-batch trước: giữ kết quả cũ, không chấm và cộng lại
-    seen = serving.scored_before([r["tx_id"] for r in keys], batch_id)
-    if seen:
-        tx = tx.where(~F.col("tx_id").isin(seen))
-        dropped = set(seen)
-        keys = [r for r in keys if r["tx_id"] not in dropped]
-    if not keys:
+    seen = tx.select("tx_id").mapInArrow(
+        partial(seen_partition, batch_id, counts["n_seen"]), SEEN_SCHEMA
+    )
+    tx = tx.join(seen, "tx_id", "left_anti").persist()
+    try:
+        # Mỗi khách nằm trong đúng một partition khi tra tổng hợp giờ
+        keys = (
+            tx.select("customer_id", F.date_trunc("hour", "event_time").alias("hour"))
+            .distinct()
+            .repartition(n, "customer_id")
+        )
+        prior = keys.mapInArrow(
+            partial(prior_partition, serving.get_t_batch(), batch_id, counts), PRIOR_SCHEMA
+        )
+        terminal = None
+        if source == "A":
+            terminal = (
+                tx.select("terminal_id", F.to_date("event_time").alias("day"))
+                .distinct()
+                .mapInArrow(terminal_partition, TERMINAL_SCHEMA)
+            )
+        scored, version = score(build_features(tx, prior, terminal), source)
+        columns = [*SILVER_COLUMNS[source], "kafka_ts", *COMPUTED_FEATURES[source], "risk_score"]
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        parts = (
+            scored.select(*columns)
+            .repartition(n, "customer_id")
+            .mapInArrow(partial(write_partition, batch_id, version), WRITE_STATS_SCHEMA)
+            .collect()
+        )
+    finally:
+        tx.unpersist()
+    laps("score_write")
+    if not parts:
         return 0
-    laps("keys")
-    hours = [r["hour"] for r in keys]
-    customers = list({r["customer_id"] for r in keys})
-    prior_rows = prior_hourly(customers, min(hours), max(hours), batch_id)
-    laps("prior_mongo")
-    tx_hours: dict[str, set[datetime]] = defaultdict(set)
-    for r in keys:
-        tx_hours[r["customer_id"]].add(r["hour"])
-    merged = merge_prior(prior_rows, {c: sorted(h) for c, h in tx_hours.items()})
-    prior = local_frame(spark, merged, PRIOR_SCHEMA)
-    terminal = None
-    if source == "A":
-        terminal = terminal_lookup(spark, list({(r["terminal_id"], r["day"]) for r in keys}))
-    laps("lookup_frames")
-    scored, version = score(build_features(tx, prior, terminal), source)
-    columns = [*SILVER_COLUMNS[source], "kafka_ts", *COMPUTED_FEATURES[source], "risk_score"]
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
-    docs: list[dict[str, Any]] = [
-        {
-            "_id": r["tx_id"],
-            **r.asDict(),
-            "model_version": version,
-            "scored_at": now,
-            "batch_id": batch_id,
-        }
-        for r in scored.select(*columns).collect()
-    ]
-    laps("score_collect")
-    serving.upsert_many(serving.db()[serving.SCORED], docs)
-    laps("upsert_scored")
-    add_hourly_speed(docs, batch_id)
-    laps("inc_hourly")
-    latencies = [(now - d["kafka_ts"]).total_seconds() for d in docs]
+    buckets: Counter[str] = Counter()
+    for p in parts:
+        buckets.update(json.loads(p["buckets"]))
     stats = {
-        "steps": laps.steps,
-        "n_customers": len(customers),
-        "n_prior": len(prior_rows),
-        "n_prior_merged": len(merged),
-        "n_seen": len(seen),
+        "steps": laps.steps
+        | {k: max(p[k] for p in parts) for k in ("upsert_scored", "inc_hourly")},
+        "n_partitions": len(parts),
+        **{k: acc.value for k, acc in counts.items()},
     }
-    serving.record_latency(batch_id, source, now, latencies, stats)
-    return len(docs)
+    serving.record_latency(batch_id, source, now, dict(buckets), stats)
+    return sum(p["n"] for p in parts)
 
 
 def process_batch(kafka_rows: DataFrame, batch_id: int) -> None:
@@ -330,8 +398,9 @@ def process_batch(kafka_rows: DataFrame, batch_id: int) -> None:
     spark = kafka_rows.sparkSession
     for key, value in SPEED_SQL_CONF.items():
         spark.conf.set(key, value)
+    spark.conf.set("spark.sql.shuffle.partitions", str(spark.sparkContext.defaultParallelism))
     # persist (không localCheckpoint): dữ liệu tính ở job đầu tiên cần nó, không tốn một job riêng
-    kafka_rows = kafka_rows.select("topic", "value", "timestamp", "partition").coalesce(1).persist()
+    kafka_rows = kafka_rows.select("topic", "value", "timestamp", "partition").persist()
 
     @inherit_job_properties
     def run(source: str) -> int:

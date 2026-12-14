@@ -44,10 +44,11 @@ def prepared(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 def kafka_rows(spark: SparkSession, evs: list[Event]) -> DataFrame:
-    """Bản tin như Spark đọc từ Kafka (value là JSON của bộ phát lại)."""
+    """Bản tin như Spark đọc từ Kafka (value là JSON của bộ phát lại), chia ngẫu nhiên thành 3
+    partition: giao dịch của cùng một khách nằm ở nhiều partition."""
     now = datetime(2026, 1, 1)
     rows = [(e.topic, json.dumps(e.value), now, 0) for e in evs]
-    return spark.createDataFrame(rows, KAFKA_SCHEMA)
+    return spark.createDataFrame(rows, KAFKA_SCHEMA).repartition(3)
 
 
 def write_bronze(spark: SparkSession, evs: list[Event]) -> None:
@@ -107,6 +108,14 @@ def test_integration_model_and_speed(spark: SparkSession, pipeline_run: None) ->
     scored = serving.db()[serving.SCORED]
     assert scored.count_documents({"risk_score": None}) == 0
     assert scored.count_documents({}) > 0
+
+
+def test_integration_speed_runs_on_executors(spark: SparkSession, pipeline_run: None) -> None:
+    """Mỗi micro-batch của mỗi nguồn ghi kết quả từ đủ các partition song song của Spark."""
+    docs = list(serving.db()[serving.SPEED_LATENCY].find())
+    assert len(docs) == 2 * 4
+    for d in docs:
+        assert d["n_partitions"] == spark.sparkContext.defaultParallelism > 1, d["_id"]
 
 
 def test_integration_speed_matches_batch(pipeline_run: None) -> None:

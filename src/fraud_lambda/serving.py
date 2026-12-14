@@ -193,19 +193,19 @@ def latency_quantiles(buckets: dict[str, int], qs: Iterable[float]) -> list[floa
 
 
 def record_latency(
-    batch_id: int, source: str, at: datetime, latencies: list[float], stats: Doc
+    batch_id: int, source: str, at: datetime, buckets: dict[str, int], stats: Doc
 ) -> None:
-    """Số đếm độ trễ của một micro-batch kèm `stats` (thời gian từng bước, cỡ dữ liệu tra);
-    ghi lại cùng `_id` nếu micro-batch chạy lại."""
-    if latencies:
+    """Số đếm độ trễ theo ô (latency_buckets) của một micro-batch kèm `stats` (thời gian từng
+    bước, cỡ dữ liệu tra); ghi lại cùng `_id` nếu micro-batch chạy lại."""
+    if buckets:
         db()[SPEED_LATENCY].replace_one(
             {"_id": f"{batch_id}:{source}"},
             {
                 "batch": batch_id,
                 "source": source,
                 "at": at,
-                "n": len(latencies),
-                "buckets": latency_buckets(latencies),
+                "n": sum(buckets.values()),
+                "buckets": buckets,
                 **stats,
             },
             upsert=True,

@@ -34,9 +34,8 @@ spec:
   executor:
     instances: 2
     cores: 2
-    # 2 luồng chạy task, nhưng chỉ dành 0,5 vCPU khi xếp Pod: mỗi micro-batch vài nghìn dòng,
-    # executor dùng thật dưới 0,5 vCPU
-    coreRequest: 500m
+    # 2 luồng chạy task; dành 1 vCPU khi xếp Pod, phần còn lại dùng khi máy rảnh
+    coreRequest: "1"
     memory: 2g
     envFrom:
       - configMapRef:
