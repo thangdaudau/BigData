@@ -7,6 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
 TEX = (ROOT / "reports/bao-cao/main.tex").read_text(encoding="utf-8")
+SLIDES = (ROOT / "reports/thuyet-trinh.md").read_text(encoding="utf-8")
 BODY = TEX.split(r"\chapter{", 1)[1].split(r"\begin{thebibliography}")[0]
 SOURCES = (
     "notes/summary.md",
@@ -57,4 +58,10 @@ def test_same_number_not_repeated() -> None:
 
 def test_no_student_id() -> None:
     # Repo công khai: MSSV chỉ nằm trong bao-cao-nop.tex (không vào git)
-    assert re.findall(r"\b20\d{6}\b", TEX) == []
+    assert re.findall(r"\b20\d{6}\b", TEX + SLIDES) == []
+
+
+def test_slide_numbers_come_from_report() -> None:
+    number = re.compile(r"(?<![\d.,])\d+(?:[.,]\d+)*")
+    # 17,7 triệu là 17.689.571 giao dịch của A, làm tròn
+    assert set(number.findall(SLIDES)) - set(number.findall(TEX)) <= {"17,7"}
