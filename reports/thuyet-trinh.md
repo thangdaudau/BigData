@@ -94,7 +94,7 @@ Giao dịch không cần thẻ vật lý: 30,15% số giao dịch, nhưng khoả
 
 ---
 
-# 7. Nhánh nhanh: chấm điểm một giao dịch
+# 7. Hệ thống chấm điểm một giao dịch thế nào?
 
 **Nhận giao dịch → Chuẩn hóa → Tra hồ sơ → Mô hình chấm điểm → Ghi điểm**
 
@@ -107,31 +107,13 @@ Ví dụ: một giao dịch gian lận ở hệ thống A ngày 23/9, số tiề
 | Khách, 30 ngày qua | Trung bình 55,56 mỗi giao dịch | Bình thường |
 | Thiết bị, 7 ngày đã có đủ nhãn (8/9 – 14/9) | **5 trong 8** giao dịch là gian lận | **Đáng ngờ** |
 
-Mô hình: rừng ngẫu nhiên (Random Forest), mỗi hệ thống thẻ một mô hình
+- **Hồ sơ thiết bị:** nhánh chậm tính sẵn mỗi ngày
+- **Hồ sơ khách:** ghép hai nhánh. Nhánh chậm vừa xong ngày 10 thì từ ngày 11 lấy của nhánh nhanh, nên không giao dịch nào bị đếm hai lần
+- **Mô hình:** rừng ngẫu nhiên (Random Forest), mỗi hệ thống thẻ một mô hình, học lại mỗi 7 ngày
 
 ---
 
-# 8. Nhánh chậm: tính lại hồ sơ và ghép hai nhánh
-
-Khi một ngày dữ liệu kết thúc:
-
-1. Tính hồ sơ thiết bị trước tiên, vì nhánh nhanh sắp cần
-2. Làm sạch: tách bản tin lỗi, bỏ bản tin lặp
-3. Tính lại hồ sơ khách
-4. Kiểm tra hồ sơ mà nhánh nhanh đã dùng để chấm điểm
-
-Ghép hồ sơ khách từ hai nhánh, ví dụ nhánh chậm vừa xong ngày 10:
-
-| Giao dịch của khách | Lấy từ |
-|---|---|
-| Ngày 10 trở về trước | Nhánh chậm |
-| Ngày 11 đến hiện tại | Nhánh nhanh |
-
-**Mỗi ngày chỉ do một nhánh phụ trách, nên không giao dịch nào bị đếm hai lần**
-
----
-
-# 9. Demo
+# 8. Demo
 
 1. Hai hệ thống thẻ gửi giao dịch vào Kafka
 2. Danh sách 100 thẻ đáng ngờ nhất trong ngày
@@ -139,7 +121,7 @@ Ghép hồ sơ khách từ hai nhánh, ví dụ nhánh chậm vừa xong ngày 1
 
 ---
 
-# 10. Đánh giá: trả lời ba câu hỏi
+# 9. Đánh giá: trả lời ba câu hỏi
 
 Lượt chạy 183 ngày dữ liệu trên AWS, có cố ý gây sự cố; số liệu của phiên bản cuối
 
@@ -151,6 +133,20 @@ Lượt chạy 183 ngày dữ liệu trên AWS, có cố ý gây sự cố; số
 | Có chấm trên hồ sơ sai không? | Gần 0% | 0% (kiểm tra được 89% số giao dịch) | Đạt |
 
 **Khi tắt một máy:** giao dịch chờ lâu nhất 130 giây, sau 158 giây trở lại bình thường
+
+---
+
+# 10. Kết quả qua thời gian
+
+![Số thẻ đúng trong 100 thẻ đứng đầu](thuyet-trinh-the-dung.png)
+
+- Hệ thống A cần khoảng **hai tháng dữ liệu** mới ổn định: có lần huấn luyện, hơn nửa số thẻ trong danh sách là cảnh báo giả
+- Hệ thống B ổn định ngay từ lần huấn luyện đầu
+
+![95% giao dịch có điểm trong bao nhiêu giây](thuyet-trinh-do-tre.png)
+
+- Ngày thường: 95% giao dịch có điểm trong 2–3 giây
+- Hai cột cao là cùng **một lần tắt máy**, kéo dài 10 phút
 
 ---
 
