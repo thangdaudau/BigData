@@ -1,0 +1,680 @@
+% Báo cáo đồ án. Biên dịch bằng XeLaTeX (Overleaf: Menu > Compiler > XeLaTeX) hoặc `tectonic main.tex`.
+\documentclass[12pt,a4paper]{report}
+
+% ---------- Thông tin trang bìa: điền ở đây ----------
+\newcommand{\canDien}[1]{\textcolor{red}{[#1]}}
+\newcommand{\tenTruong}{ĐẠI HỌC BÁCH KHOA HÀ NỘI}
+\newcommand{\tenKhoa}{TRƯỜNG CÔNG NGHỆ THÔNG TIN VÀ TRUYỀN THÔNG}
+\newcommand{\tenHocPhan}{Lưu trữ và xử lý dữ liệu lớn}
+\newcommand{\maLop}{\canDien{mã lớp}}
+\newcommand{\giangVien}{\canDien{tên giảng viên}}
+\newcommand{\thanhVien}{%
+  \canDien{Họ và tên} & \canDien{MSSV} \\
+}
+\newcommand{\thoiGian}{Hà Nội, tháng 12 năm 2026}
+
+% ---------- Gói ----------
+\usepackage{fontspec}
+\setmainfont{texgyretermes}[Extension=.otf, UprightFont=*-regular, BoldFont=*-bold,
+  ItalicFont=*-italic, BoldItalicFont=*-bolditalic]
+\setsansfont{texgyreheros}[Extension=.otf, UprightFont=*-regular, BoldFont=*-bold,
+  ItalicFont=*-italic, BoldItalicFont=*-bolditalic]
+\usepackage[vietnamese]{babel}
+\usepackage[a4paper,left=3cm,right=2cm,top=2.5cm,bottom=2.5cm]{geometry}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\graphicspath{{img/}}
+\usepackage{xcolor}
+\usepackage{booktabs,tabularx,array,multirow}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{setspace}
+\usepackage{float}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
+\usepackage[hidelinks,unicode]{hyperref}
+\usepackage{xurl}
+
+\hypersetup{pdftitle={Xây dựng hệ thống cảnh báo gian lận thẻ}}
+\onehalfspacing
+\setlength{\parskip}{4pt}
+\setlist{itemsep=2pt,topsep=2pt}
+\captionsetup{font=small,labelfont=bf}
+\renewcommand{\arraystretch}{1.25}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\emergencystretch=2em
+\widowpenalty=10000
+\clubpenalty=10000
+\definecolor{chinh}{HTML}{B3201F}
+\definecolor{nhat}{HTML}{FBE9E7}
+\definecolor{xam}{HTML}{F2F2F2}
+
+% Một bài học: tình huống, nguyên nhân, cách xử lý, kết quả
+\newcommand{\baiHoc}[4]{%
+  \begin{description}[style=nextline,leftmargin=1.2em,font=\normalfont\itshape]
+    \item[Tình huống] #1
+    \item[Nguyên nhân] #2
+    \item[Cách xử lý] #3
+    \item[Kết quả] #4
+  \end{description}}
+
+\begin{document}
+
+% ---------- Trang bìa ----------
+\begin{titlepage}
+  \centering
+  {\large \tenTruong\par}
+  {\large\bfseries \tenKhoa\par}
+  \vspace{4.5cm}
+  {\LARGE\bfseries BÁO CÁO BÀI TẬP LỚN\par}
+  \vspace{0.4cm}
+  {\large Học phần: \tenHocPhan\par}
+  \vspace{1.6cm}
+  {\color{chinh}\rule{0.7\textwidth}{0.8pt}\par}
+  \vspace{0.6cm}
+  {\huge\bfseries Xây dựng hệ thống\\[0.3cm] cảnh báo gian lận thẻ\par}
+  \vspace{0.6cm}
+  {\color{chinh}\rule{0.7\textwidth}{0.8pt}\par}
+  \vspace{2cm}
+  \begin{tabular}{ll}
+    Mã lớp: & \maLop \\
+    Giảng viên hướng dẫn: & \giangVien \\
+  \end{tabular}\par
+  \vspace{0.8cm}
+  \begin{tabular}{ll}
+    \textbf{Sinh viên thực hiện} & \textbf{MSSV} \\
+    \thanhVien
+  \end{tabular}\par
+  \vfill
+  {\thoiGian\par}
+\end{titlepage}
+
+\pagenumbering{roman}
+\tableofcontents
+\clearpage
+\pagenumbering{arabic}
+
+% =====================================================================
+\chapter{Bài toán}
+
+\section{Thiệt hại do gian lận thẻ}
+
+Năm 2021, tổng giá trị thanh toán bằng thẻ trong khu vực thanh toán chung bằng đồng euro (SEPA) đạt khoảng 5,40 nghìn tỷ EUR. Gian lận chiếm 0,028\% giá trị đó, tương đương 1,53 tỷ EUR trong một năm. Khoảng 84\% giá trị gian lận đến từ các giao dịch không cần thẻ vật lý, ví dụ mua hàng qua Internet bằng thông tin thẻ bị đánh cắp~\cite{ecb}.
+
+Tỷ lệ gian lận rất nhỏ khiến việc tìm ra nó khó và tốn công. Giao dịch hợp pháp nhiều gấp hàng nghìn lần, nên chỉ cần nghi nhầm một phần rất nhỏ trong số đó là cảnh báo sai đã nhiều hơn cảnh báo đúng, và mỗi cảnh báo đều cần người kiểm tra. Trước khi áp dụng học máy, ngân hàng Danske Bank (Đan Mạch) có 1.200 cảnh báo giả mỗi ngày, đều phải qua tay điều tra viên~\cite{danske}.
+
+Bài toán của ngân hàng vì vậy gồm hai vế: tìm ra gian lận đủ sớm để hạn chế thiệt hại, và không làm điều tra viên ngập trong cảnh báo giả.
+
+\section{Vì sao đây là bài toán dữ liệu lớn}
+
+\textbf{Khối lượng.} Năm 2025, Mastercard xử lý hơn 175 tỷ giao dịch~\cite{mastercard}; Visa xử lý 257,5 tỷ giao dịch trong năm tài chính 2025~\cite{visa}. Ở Việt Nam, NAPAS (Công ty Cổ phần Thanh toán Quốc gia Việt Nam) xử lý bình quân hơn 32 triệu giao dịch thẻ và chuyển khoản mỗi ngày trong năm 2025, ngày cao điểm hơn 50 triệu~\cite{napas}. Muốn biết một giao dịch có bất thường với chủ thẻ hay không, hệ thống phải lưu và tra được lịch sử của từng thẻ.
+
+\textbf{Tốc độ.} Các con số trên tương đương trung bình khoảng 5.500 giao dịch/giây ở Mastercard, 8.200 ở Visa và 370 ở NAPAS; riêng ngày cao điểm của NAPAS là khoảng 580. Giao dịch đến liên tục, và hệ thống phải theo kịp cả những giờ đông nhất.
+
+\textbf{Đa dạng.} Trong một ngân hàng phát hành thẻ, các hệ thống xử lý thẻ thường tách rời nhau, dữ liệu bị chia theo sản phẩm, mạng lưới thanh toán hoặc nhà cung cấp~\cite{javelin}. Mỗi hệ thống gửi bản tin theo định dạng riêng. Kết quả điều tra lại đến theo một luồng khác, muộn hơn giao dịch nhiều ngày.
+
+\section{Mục tiêu và phạm vi}
+
+Đồ án xây dựng một hệ thống \textbf{chấm điểm rủi ro và cảnh báo} cho một ngân hàng có hai hệ thống xử lý thẻ. Hệ thống nhận giao dịch từ cả hai, chấm điểm rủi ro từng giao dịch trong vài giây, rồi mỗi ngày đưa cho điều tra viên danh sách các thẻ đáng ngờ nhất.
+
+Hệ thống đứng \emph{sau} bước cấp phép, tức bước ngân hàng duyệt hay từ chối giao dịch. Nó không tự chặn giao dịch hay khóa thẻ; quyết định đó thuộc về điều tra viên.
+
+Dữ liệu giao dịch thật của ngân hàng không được chia sẻ công khai, nên đồ án dùng hai bộ dữ liệu tổng hợp với tổng cộng khoảng 32,7 triệu giao dịch trong 183 ngày.
+
+\section{Ba câu hỏi cần trả lời}
+\label{sec:cauhoi}
+
+Hệ thống được đánh giá theo ba câu hỏi, đứng từ phía người dùng nó:
+
+\begin{enumerate}
+  \item \textbf{Cảnh báo có kịp không?} Từ lúc giao dịch phát sinh đến lúc có điểm rủi ro mất bao lâu, kể cả giờ cao điểm và khi một phần hệ thống gặp sự cố.
+  \item \textbf{Điều tra viên có mất công vô ích không?} Trong số thẻ hệ thống đưa lên đầu danh sách, bao nhiêu thẻ thật sự bị gian lận.
+  \item \textbf{Số liệu có tin được không?} Có giao dịch nào bị bỏ sót, đếm trùng hoặc bị chấm điểm trên số liệu sai không.
+\end{enumerate}
+
+Chương~\ref{ch:nghiepvu} đổi ba câu hỏi này thành các yêu cầu đo được. Chương~\ref{ch:ketqua} trả lời từng câu.
+
+% =====================================================================
+\chapter{Nghiệp vụ chống gian lận thẻ}
+\label{ch:nghiepvu}
+
+\section{Các bên liên quan}
+
+\begin{table}[H]
+  \centering\small
+  \caption{Các bên trong một vụ gian lận thẻ}
+  \label{tab:cacben}
+  \begin{tabularx}{\textwidth}{P{3.6cm}LL}
+    \toprule
+    \textbf{Bên} & \textbf{Vai trò} & \textbf{Điều họ cần} \\
+    \midrule
+    Chủ thẻ & Người dùng thẻ hợp pháp, cũng là người xác nhận giao dịch có phải của mình hay không & Không mất tiền, không bị khóa thẻ oan \\
+    Đơn vị chấp nhận thẻ & Cửa hàng, trang bán hàng nhận thanh toán bằng thẻ & Bán được hàng, không bị trả lại tiền \\
+    Ngân hàng phát hành & Cấp thẻ, duyệt giao dịch, vận hành hệ thống phát hiện gian lận & Giảm thiệt hại, giữ khách hàng \\
+    Điều tra viên & Xem cảnh báo, liên hệ chủ thẻ, kết luận gian lận hay hợp pháp & Danh sách ngắn, xếp đúng thứ tự ưu tiên \\
+    Kẻ gian & Nhóm đánh cắp thông tin thẻ và nhóm sử dụng thông tin đó, có thể khác nhau & Tiêu được nhiều tiền trước khi bị phát hiện \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Người dùng trực tiếp của hệ thống trong đồ án là \textbf{điều tra viên}. Các lựa chọn về chỉ số đánh giá và giao diện ở những chương sau đều xuất phát từ công việc hằng ngày của họ.
+
+\section{Các kiểu gian lận}
+
+Gian lận thẻ chia thành hai nhóm, theo việc kẻ gian có cần thẻ vật lý hay không~\cite{fdhfraud}.
+
+\textbf{Gian lận có thẻ} (\textit{Card-Present}, CP) xảy ra tại máy quẹt thẻ hoặc cây ATM:
+\begin{itemize}
+  \item \emph{Thẻ bị mất hoặc bị trộm}: kiểu phổ biến nhất trong nhóm. Kẻ gian cố tiêu thật nhiều, thật nhanh trước khi thẻ bị khóa.
+  \item \emph{Thẻ giả}: dữ liệu của thẻ thật bị sao chép sang một thẻ khác. Chủ thẻ vẫn cầm thẻ nên khó nhận ra, và kẻ gian có thể chờ rất lâu mới dùng.
+  \item \emph{Thẻ không đến tay khách}: thẻ bị lấy mất trên đường gửi. Kiểu này chiếm tỷ trọng thiệt hại rất nhỏ.
+\end{itemize}
+
+\textbf{Gian lận không cần thẻ} (\textit{Card-Not-Present}, CNP) xảy ra qua Internet, điện thoại hoặc thư. Kẻ gian chỉ cần số thẻ, ngày hết hạn và mã bảo mật, thường có được từ các vụ lộ dữ liệu hoặc trang web giả mạo.
+
+Mỗi kiểu để lại dấu vết khác nhau. Thẻ bị trộm làm mức chi của khách tăng đột ngột. Một máy quẹt thẻ bị cài thiết bị sao chép làm nhiều khách khác nhau cùng gặp gian lận sau khi dùng máy đó. Hệ thống vì vậy phải nhìn cả lịch sử của \emph{khách hàng} lẫn lịch sử của \emph{thiết bị}, thay vì chỉ nhìn riêng từng giao dịch.
+
+\section{Đường đi của một giao dịch qua các lớp kiểm soát}
+
+Một hệ thống phát hiện gian lận ngoài đời gồm năm lớp~\cite{fdhfds,scarff}, trình bày ở Hình~\ref{fig:lop}. Hai lớp đầu phải trả lời ngay trong lúc khách đang chờ. Hai lớp tiếp theo chấm điểm giao dịch đã được duyệt. Lớp cuối là con người.
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[
+      lop/.style={draw, rounded corners=2pt, minimum width=8.4cm, minimum height=1.05cm,
+        align=center, font=\small, fill=xam},
+      minh/.style={lop, fill=nhat, draw=chinh, line width=1pt},
+      ghi/.style={font=\footnotesize, align=left, text width=3.9cm},
+      mui/.style={-{Stealth[length=2.2mm]}, thick}]
+    \node[lop] (l1) {\textbf{1. Thiết bị đầu cuối}\\ mã PIN, số dư, hạn mức, trạng thái thẻ};
+    \node[lop, below=0.45cm of l1] (l2) {\textbf{2. Luật chặn}\\ điều kiện do chuyên gia viết, từ chối giao dịch};
+    \node[lop, below=0.75cm of l2] (l3) {\textbf{3. Luật chấm điểm}\\ điều kiện do chuyên gia viết, cho điểm giao dịch};
+    \node[minh, below=0.45cm of l3] (l4) {\textbf{4. Mô hình học từ dữ liệu}\\ xác suất gian lận của từng giao dịch};
+    \node[minh, below=0.75cm of l4] (l5) {\textbf{5. Điều tra viên}\\ xem danh sách thẻ nghi vấn, liên hệ chủ thẻ, kết luận};
+    \draw[mui] (l1) -- (l2);
+    \draw[mui] (l2) -- node[right, font=\footnotesize]{giao dịch được duyệt} (l3);
+    \draw[mui] (l3) -- (l4);
+    \draw[mui] (l4) -- node[right, font=\footnotesize]{cảnh báo} (l5);
+    \draw[mui, chinh] (l5.west) -- ++(-0.8,0) |- node[pos=0.25, left, font=\footnotesize, align=right]{nhãn\\(nhiều ngày\\sau)} (l4.west);
+    \node[ghi, right=0.35cm of l1] {Thời gian thực, tính bằng mili giây};
+    \node[ghi, right=0.35cm of l2] {Thời gian thực, trước khi duyệt};
+    \node[ghi, right=0.35cm of l3] {Gần thời gian thực, sau khi duyệt};
+    \node[ghi, right=0.35cm of l4] {Gần thời gian thực, sau khi duyệt};
+    \node[ghi, right=0.35cm of l5] {Theo ngày làm việc};
+  \end{tikzpicture}
+  \caption{Năm lớp kiểm soát gian lận. Phần tô đỏ là phạm vi của đồ án: lớp 4, danh sách thẻ và luồng nhãn nối với lớp 5.}
+  \label{fig:lop}
+\end{figure}
+
+Hai điểm trong quy trình này quyết định thiết kế của hệ thống.
+
+Thứ nhất, \textbf{kết luận của điều tra viên quay lại làm dữ liệu học}. Kết luận đó gọi là \emph{nhãn}: giao dịch này gian lận hay hợp pháp. Mô hình học từ nhãn cũ để chấm điểm giao dịch mới.
+
+Thứ hai, \textbf{nhãn đến muộn}. Trạng thái thật của một giao dịch chỉ rõ sau khi chủ thẻ khiếu nại hoặc điều tra xong. Đồ án lấy độ trễ này là 7 ngày~\cite{fdhbaseline}. Trong 7 ngày gần nhất, hệ thống chưa biết giao dịch nào là gian lận, nên không được dùng thông tin đó khi chấm điểm.
+
+\section{Cái giá của hai loại sai}
+
+Hệ thống có thể sai theo hai cách, và hai cách này gây thiệt hại khác nhau~\cite{fdhcost}.
+
+\begin{table}[H]
+  \centering\small
+  \caption{Hậu quả của hai loại sai}
+  \label{tab:sai}
+  \begin{tabularx}{\textwidth}{P{3cm}LL}
+    \toprule
+    & \textbf{Bỏ sót gian lận} & \textbf{Báo động giả} \\
+    \midrule
+    Nghĩa là & Giao dịch gian lận được cho là hợp pháp & Giao dịch hợp pháp bị nghi là gian lận \\
+    Thiệt hại trực tiếp & Số tiền phải hoàn cho khách; các giao dịch gian lận tiếp theo trên cùng thẻ & Thời gian điều tra viên gọi điện xác minh \\
+    Thiệt hại gián tiếp & Chi phí chăm sóc khách hàng, uy tín của ngân hàng & Khách bực mình; nếu thẻ bị khóa oan, khách có thể bỏ thẻ \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Tính trên một giao dịch, bỏ sót thường đắt hơn báo động giả. Nhưng báo động giả có tác hại cộng dồn: khi quá nhiều cảnh báo sai, điều tra viên bắt đầu bỏ qua cả cảnh báo đúng~\cite{fdhfds}.
+
+Cách cân bằng phụ thuộc vào việc ai ra quyết định. Hệ thống tự động chặn thẻ cần rất ít báo động giả. Hệ thống có người kiểm tra ở bước sau, như trong đồ án, chấp nhận được một phần cảnh báo sai, miễn là các thẻ nguy hiểm nhất nằm ở đầu danh sách.
+
+\section{Sức làm việc của điều tra viên}
+\label{sec:succhua}
+
+Điều tra viên phải liên hệ chủ thẻ để xác minh, nên mỗi ngày chỉ kiểm tra được một số thẻ nhất định. Khi liên hệ, họ hỏi về mọi giao dịch gần đây của thẻ, nên đơn vị công việc là \textbf{thẻ}, không phải giao dịch~\cite{fdhtopk}. Đồ án giả định đội điều tra kiểm tra được \textbf{100 thẻ mỗi ngày cho mỗi hệ thống thẻ}, và coi mỗi mã khách hàng là một thẻ.
+
+Từ đó, chỉ số đánh giá chính của đồ án là \textbf{CP@100} (\textit{Card Precision top-100}): mỗi ngày lấy 100 thẻ có điểm rủi ro cao nhất, rồi tính tỷ lệ thẻ thật sự có giao dịch gian lận trong ngày đó.
+\[
+  \text{CP@100} = \frac{\text{số thẻ có gian lận trong 100 thẻ đứng đầu}}{100}
+\]
+CP@100 bằng 0,98 nghĩa là trong 100 thẻ điều tra viên kiểm tra, trung bình 98 thẻ đúng là bị gian lận và 2 thẻ là mất công.
+
+\section{Từ nghiệp vụ đến yêu cầu hệ thống}
+
+Bảng~\ref{tab:yeucau} đổi các ràng buộc nghiệp vụ thành yêu cầu đo được, đánh số Y1 đến Y7. Các chương sau tham chiếu theo số này.
+
+Phân vị p95 trong bảng là mức mà 95\% giao dịch có độ trễ không vượt quá; p99 tương tự với 99\%. Hệ thống chạy dữ liệu 183 ngày trong khoảng 11 giờ 30 phút (mục~\ref{sec:phatlai}), nên một ngày của dữ liệu dài 226 giây thật.
+
+\begin{table}[H]
+  \centering\small
+  \renewcommand{\arraystretch}{1.05}
+  \caption{Yêu cầu hệ thống rút ra từ nghiệp vụ}
+  \label{tab:yeucau}
+  \begin{tabularx}{\textwidth}{@{}P{0.7cm}P{4.1cm}LP{4.4cm}@{}}
+    \toprule
+    & \textbf{Nghiệp vụ} & \textbf{Yêu cầu} & \textbf{Tiêu chí đạt} \\
+    \midrule
+    \multicolumn{4}{@{}l}{\textit{Câu hỏi 1: Cảnh báo có kịp không?}} \\
+    Y1 & Kẻ gian tiêu thật nhanh trước khi thẻ bị khóa & Có điểm rủi ro ngay sau khi giao dịch phát sinh & Độ trễ p95, p99 trong khoảng 1–2 giây \\
+    Y2 & Giờ cao điểm đông hơn bình thường & Xử lý kịp tốc độ giao dịch đến & Tốc độ xử lý không thấp hơn tốc độ đến; phần tồn về gần 0 sau cao điểm \\
+    Y3 & Hồ sơ của khách và thiết bị phải cập nhật mỗi ngày & Tổng hợp xong một ngày trước khi ngày sau kết thúc & Dưới 226 giây thật \\
+    \midrule
+    \multicolumn{4}{@{}l}{\textit{Câu hỏi 2: Điều tra viên có mất công vô ích không?}} \\
+    Y4 & Mỗi ngày chỉ kiểm tra được 100 thẻ mỗi hệ thống & Xếp thẻ nguy hiểm nhất lên đầu & CP@100, càng gần 1 càng tốt \\
+    \midrule
+    \multicolumn{4}{@{}l}{\textit{Câu hỏi 3: Số liệu có tin được không?}} \\
+    Y5 & Mọi giao dịch đều phải được xem xét & Không mất giao dịch, kể cả khi có sự cố & 0 giao dịch thiếu \\
+    Y6 & Hai hệ thống thẻ gửi bản tin khác định dạng & Đưa về một khung chung, bản tin lỗi được giữ lại riêng & Số bản tin nhận vào bằng số hợp lệ + số lỗi + số lặp \\
+    Y7 & Điểm rủi ro dựa trên lịch sử của khách và thiết bị & Lịch sử dùng lúc chấm điểm giống lịch sử dùng lúc học & Tỷ lệ giao dịch bị lệch gần 0 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+% =====================================================================
+\chapter{Bộ dữ liệu gian lận thẻ}
+
+\section{Hai hệ thống thẻ của một ngân hàng}
+
+Kịch bản của đồ án là một ngân hàng có hai hệ thống xử lý thẻ, gọi là A và B. Mỗi hệ thống được đóng vai bởi một bộ dữ liệu tổng hợp.
+
+\begin{table}[H]
+  \centering\small
+  \caption{Hai nguồn dữ liệu}
+  \label{tab:nguon}
+  \begin{tabularx}{\textwidth}{P{4.2cm}LL}
+    \toprule
+    & \textbf{Hệ thống A} & \textbf{Hệ thống B} \\
+    \midrule
+    Nguồn gốc & Bộ mô phỏng giao dịch~\cite{fdhsim}, quy mô khách và thiết bị tăng 10 lần & Phần dữ liệu thô của một bộ dữ liệu tổng hợp~\cite{credittransact} \\
+    Số giao dịch & 17.689.571 & 15.000.000 \\
+    Số khách & 50.000 & 470.000 khách có hồ sơ và 1,5 triệu khách vãng lai \\
+    Bản tin & 5 trường: mã giao dịch, thời điểm, khách, thiết bị, số tiền & 18 trường: thêm kênh thanh toán, xác thực, địa chỉ mạng, ngành hàng, tài khoản \\
+    Số giao dịch gian lận & 147.972 & 735.224 \\
+    Tỷ lệ gian lận theo số giao dịch & 0,84\% & 4,90\% \\
+    Tỷ lệ gian lận theo số tiền & 2,08\% & 20,79\% \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Hai hệ thống bổ sung cho nhau về nghiệp vụ. A biết \emph{thiết bị} thanh toán nào (\textit{terminal}: máy quẹt thẻ, cây ATM) đã được dùng nhưng gần như không biết gì khác. B không có mã thiết bị nhưng biết rất rõ \emph{hoàn cảnh} của giao dịch. Vì vậy mỗi hệ thống có một mô hình chấm điểm riêng.
+
+Ở cả hai hệ thống, gian lận chiếm phần tiền lớn hơn phần số lượng, tức một giao dịch gian lận có số tiền trung bình cao hơn giao dịch thường.
+
+\textbf{Luồng nhãn.} Kết luận của bộ phận điều tra cho cả hai hệ thống đi chung một luồng riêng, tách khỏi luồng giao dịch. Mỗi giao dịch gian lận có một bản ghi nhãn, đến đúng 7 ngày sau giao dịch. Giao dịch không có nhãn được coi là hợp pháp.
+
+\section{Phát lại 183 ngày trong nửa ngày}
+\label{sec:phatlai}
+
+Dữ liệu trải dài 183 ngày, từ 01/04/2018 đến 30/09/2018. Một chương trình phát lại đóng vai hai hệ thống thẻ, gửi từng giao dịch theo đúng thứ tự thời gian nhưng nhanh gấp 382 lần. Toàn bộ 183 ngày được phát trong khoảng 11 giờ 30 phút, một ngày của dữ liệu dài 226 giây thật. Báo cáo đánh số các ngày từ 0 (01/04/2018) đến 182 (30/09/2018).
+
+Nhờ nén thời gian, tải lên hệ thống đạt trung bình khoảng 790 giao dịch/giây và khoảng 1.246 giao dịch/giây lúc cao điểm, cao hơn mức trung bình của NAPAS năm 2025 (khoảng 370 giao dịch/giây). Nếu phát theo thời gian thật, bộ dữ liệu này chỉ có khoảng 2 giao dịch/giây.
+
+\section{Gian lận tập trung ở đâu}
+
+Phần này tính trên toàn bộ 183 ngày kèm nhãn. Các tỷ lệ gian lận dưới đây là phần trăm số giao dịch gian lận trong số giao dịch của từng nhóm.
+
+\subsection{Hệ thống B: hoàn cảnh của giao dịch}
+
+Tỷ lệ gian lận chung của B là 4,90\%. Bảng~\ref{tab:tinhieu} liệt kê những dấu hiệu mà tỷ lệ này tăng vọt, và Hình~\ref{fig:battr} cho thấy bức tranh đầy đủ theo từng thuộc tính.
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Các dấu hiệu rủi ro rõ nhất ở hệ thống B}
+  \label{tab:tinhieu}
+  \begin{tabularx}{\textwidth}{LP{2.5cm}P{2.6cm}P{3.1cm}}
+    \toprule
+    \textbf{Dấu hiệu} & \textbf{Tỷ lệ gian lận} & \textbf{Chiếm \% số giao dịch của B} & \textbf{Chiếm \% số gian lận của B} \\
+    \midrule
+    Truy cập qua mạng ẩn danh Tor & 58,76\% & 2,28\% & 27,39\% \\
+    Số tiền từ 1.000 đến dưới 9.999 & 48,58\% & 1,96\% & 19,42\% \\
+    Phiên giao dịch dưới 30 giây & 46,34\% & 7,10\% & 67,12\% \\
+    Đổi thông tin đăng nhập trong 24 giờ trước đó & 39,60\% & 4,28\% & 34,61\% \\
+    Mã bảo mật của thẻ (CVV) sai & 38,17\% & 6,11\% & 47,61\% \\
+    Không qua được bước xác thực 3-D Secure & 37,99\% & 4,58\% & 35,50\% \\
+    Đơn vị chấp nhận thẻ ở nước ngoài xa & 29,89\% & 6,79\% & 41,38\% \\
+    Mua tiền mã hóa, thẻ quà tặng & 27,22\% & 4,60\% & 25,52\% \\
+    Giao dịch từ 0 đến 6 giờ sáng & 23,48\% & 11,20\% & 53,66\% \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{figure}[p]
+  \centering
+  \includegraphics[width=\textwidth]{b_attributes.png}
+  \caption{Tỷ lệ gian lận của hệ thống B theo từng giá trị của 15 thuộc tính (\% số giao dịch của giá trị đó). Đường đỏ là tỷ lệ chung 4,90\%.}
+  \label{fig:battr}
+\end{figure}
+
+Đọc theo nghiệp vụ, các dấu hiệu này ghép thành ba câu chuyện quen thuộc:
+
+\begin{itemize}
+  \item \textbf{Mua hàng từ xa bằng thông tin đánh cắp.} Ba kênh không cần thẻ (mua trực tuyến, đặt qua điện thoại hoặc thư, nhập tay số thẻ) chiếm 30,15\% số giao dịch nhưng khoảng 92\% số giao dịch gian lận. Hàng được chuộng là thứ dễ bán lại: tiền mã hóa, thẻ quà tặng, hàng xa xỉ, đồ điện tử.
+  \item \textbf{Chiếm đoạt tài khoản.} Tài khoản vừa đổi thông tin đăng nhập trong 24 giờ có tỷ lệ gian lận 39,60\%, so với 0,85\% ở tài khoản không đổi gần đây.
+  \item \textbf{Dò thẻ tự động.} Phiên dưới 30 giây chỉ chiếm 7,10\% số giao dịch nhưng chứa 67,12\% số giao dịch gian lận. Giao dịch dưới 25 đơn vị tiền có tỷ lệ gian lận 6,88\%, cao hơn mọi khoảng từ 25 đến 250.
+\end{itemize}
+
+\textbf{Số tiền} đáng được nhìn riêng. Giao dịch từ 1.000 đến dưới 9.999 chỉ chiếm 19,42\% số giao dịch gian lận nhưng tới 65,80\% số tiền gian lận. Giao dịch dưới 25 thì ngược lại: 29,74\% số giao dịch gian lận nhưng 0,28\% số tiền (Hình~\ref{fig:amount}). Bắt được nhiều giao dịch gian lận vì vậy không đồng nghĩa với cứu được nhiều tiền.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\textwidth]{amount.png}
+  \caption{Tỷ lệ gian lận theo khoảng số tiền, tính bằng đơn vị tiền của từng bộ dữ liệu.}
+  \label{fig:amount}
+\end{figure}
+
+\subsection{Hệ thống A: thiết bị và thói quen chi tiêu}
+
+Tỷ lệ gian lận chung của A là 0,84\%. Bản tin của A chỉ có 5 trường, nên dấu hiệu nằm ở lịch sử:
+
+\begin{itemize}
+  \item \textbf{Thiết bị bị xâm nhập.} Trong 100.000 thiết bị, 1\% thiết bị nhiều gian lận nhất chứa 25,01\% số giao dịch gian lận của A, 5\% chứa 65,88\% (Hình~\ref{fig:terminal}). Biết một thiết bị từng có gian lận giúp nghi ngờ đúng những giao dịch tiếp theo tại đó.
+  \item \textbf{Chi tiêu vượt thói quen.} Mọi giao dịch trên 220 đơn vị tiền đều là gian lận. Chúng chiếm 23,08\% số giao dịch gian lận nhưng 62,86\% số tiền gian lận của A.
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.62\textwidth]{a_terminals.png}
+  \caption{Hệ thống A: phần trăm số giao dịch gian lận cộng dồn theo phần trăm thiết bị, thiết bị nhiều gian lận nhất đứng trước.}
+  \label{fig:terminal}
+\end{figure}
+
+\section{Mỗi ngày có bao nhiêu thẻ bị gian lận}
+\label{sec:phu}
+
+Ở hệ thống A, mỗi ngày có 749 thẻ phát sinh gian lận; ở B là 4.007 thẻ (trung vị của 183 ngày). Đội điều tra chỉ kiểm tra được 100 thẻ mỗi hệ thống (mục~\ref{sec:succhua}). Bảng~\ref{tab:tran} tính phần gian lận \emph{tối đa} có thể phủ được, với giả định danh sách được xếp hoàn hảo.
+
+\begin{table}[H]
+  \centering\small
+  \caption{Phần gian lận tối đa phủ được theo số thẻ kiểm tra mỗi ngày, khi xếp hạng hoàn hảo}
+  \label{tab:tran}
+  \begin{tabular}{lrrr}
+    \toprule
+    \textbf{Hệ thống} & \textbf{Số thẻ kiểm tra/ngày} & \textbf{\% số thẻ gian lận} & \textbf{\% số tiền gian lận} \\
+    \midrule
+    \multirow{3}{*}{A} & 100 & 14,05\% & 55,04\% \\
+     & 500 & 68,08\% & 95,50\% \\
+     & 1.000 & 100,00\% & 100,00\% \\
+    \midrule
+    \multirow{3}{*}{B} & 100 & 2,50\% & 23,06\% \\
+     & 500 & 12,48\% & 57,12\% \\
+     & 1.000 & 24,95\% & 77,13\% \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Hai kết luận rút ra từ bảng này. Với 100 thẻ mỗi ngày, \textbf{sức người là giới hạn chính}: mô hình tốt đến đâu cũng để lại phần lớn số thẻ gian lận. Và nếu chọn đúng những thẻ mất nhiều tiền nhất, cùng 100 lượt kiểm tra đó phủ được 55,04\% số tiền gian lận ở A và 23,06\% ở B.
+
+\section{Giới hạn của dữ liệu tổng hợp}
+\label{sec:gioihan}
+
+Các con số trong chương này phản ánh cách hai bộ dữ liệu được tạo ra, không phải hành vi gian lận đo từ khách hàng thật.
+
+\begin{itemize}
+  \item Ở A, gian lận sinh theo ba kịch bản cố định: số tiền trên 220, thiết bị bị xâm nhập trong 28 ngày, khách bị lộ thẻ trong 14 ngày.
+  \item Ở B, một số giá trị gần như quyết định luôn nhãn: giao dịch có đúng 4, 6 hoặc 10 lần nhập sai trước khi thành công có tỷ lệ gian lận từ 99,99\% trở lên, trong khi 5 lần chỉ là 0,50\%.
+  \item Bộ dữ liệu của B chỉ có khung giờ, không có ngày. Ngày giao dịch được gán ngẫu nhiên khi chuẩn bị dữ liệu.
+  \item Tỷ lệ gian lận 0,84\% và 4,90\% cao hơn nhiều mức 0,028\% giá trị giao dịch ở khu vực SEPA~\cite{ecb}.
+\end{itemize}
+
+% =====================================================================
+\chapter{Giải pháp}
+
+\section{Kiến trúc tổng thể}
+
+Nghiệp vụ đòi hỏi hai việc ngược nhau: chấm điểm giao dịch mới trong vài giây, và tính lại chính xác hồ sơ của mọi khách, mọi thiết bị trên nhiều tuần lịch sử. Kiến trúc Lambda tách hai việc này thành hai nhánh rồi hợp nhất kết quả (Hình~\ref{fig:kientruc}).
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[
+      o/.style={draw, rounded corners=2pt, align=center, font=\footnotesize,
+        minimum height=1.2cm, text width=3cm, fill=xam},
+      nong/.style={o, fill=nhat, draw=chinh},
+      mui/.style={-{Stealth[length=2mm]}, thick},
+      nhan/.style={font=\scriptsize, align=center}]
+    \node[o] (nguon) at (0,0) {\textbf{Hai hệ thống thẻ}\\ và luồng nhãn};
+    \node[o] (kafka) at (4.3,0) {\textbf{Kafka}\\ cửa nhận dữ liệu};
+    \node[nong] (speed) at (8.8,2.9) {\textbf{Nhánh nhanh}\\ Spark Streaming\\ chấm điểm mỗi giây};
+    \node[o] (s3) at (4.3,-2.9) {\textbf{Kho dữ liệu S3}\\ toàn bộ lịch sử};
+    \node[o] (batch) at (8.8,-2.9) {\textbf{Nhánh chậm}\\ Spark, tổng hợp mỗi ngày, huấn luyện mỗi 7 ngày};
+    \node[o] (mongo) at (8.8,0) {\textbf{MongoDB}\\ hồ sơ khách, thiết bị; điểm rủi ro};
+    \node[nong] (dash) at (12.8,0) {\textbf{Dashboard}\\ cho điều tra viên};
+    \draw[mui] (nguon) -- (kafka);
+    \draw[mui] (kafka) |- (speed);
+    \draw[mui] (kafka) -- (s3);
+    \draw[mui, {Stealth[length=2mm]}-{Stealth[length=2mm]}] (s3) -- (batch);
+    \draw[mui, {Stealth[length=2mm]}-{Stealth[length=2mm]}] (speed) -- node[nhan, right]{tra hồ sơ, ghi điểm} (mongo);
+    \draw[mui] (batch) -- node[nhan, right]{hồ sơ mới} (mongo);
+    \draw[mui, dashed] ([yshift=0.4cm]batch.west) -- ++(-0.45,0) |- node[nhan, left, pos=0.15]{mô hình\\ mới} ([yshift=-0.4cm]speed.west);
+    \draw[mui] (mongo) -- (dash);
+  \end{tikzpicture}
+  \caption{Kiến trúc hệ thống. Phần tô đỏ là nơi cảnh báo được tạo ra và hiển thị.}
+  \label{fig:kientruc}
+\end{figure}
+
+\section{Từng thành phần phục vụ yêu cầu nào}
+
+\subsection{Nhận dữ liệu (Y2, Y5)}
+
+Mọi giao dịch và nhãn đi vào qua Apache Kafka. Giao dịch đến nhanh hơn tốc độ xử lý thì nằm chờ ở đây. Mỗi bản tin có 3 bản sao trên các máy khác nhau, nên một máy hỏng không làm mất dữ liệu đã nhận.
+
+\subsection{Lưu trữ và chuẩn hóa (Y5, Y6)}
+
+Toàn bộ bản tin được ghi nguyên dạng vào Amazon S3 và không bao giờ bị sửa. Từ bản gốc này, hệ thống tạo bảng giao dịch theo khung chung cho hai hệ thống thẻ: cùng tên trường, cùng kiểu dữ liệu, mã khách và mã giao dịch có thêm tiền tố \texttt{A:} hoặc \texttt{B:}. Bản tin thiếu mã, sai thời gian hoặc có số tiền không hợp lệ được chuyển sang một khu riêng kèm lý do. Bản tin gửi lặp chỉ giữ một.
+
+\subsection{Hồ sơ rủi ro (Y3, Y7)}
+
+Điểm rủi ro của một giao dịch dựa trên ba nhóm thông tin:
+
+\begin{itemize}
+  \item \textbf{Thói quen của khách}: số giao dịch và số tiền trung bình trong 1, 7, 30 ngày; giao dịch hiện tại lớn gấp mấy lần mức trung bình 30 ngày.
+  \item \textbf{Lịch sử của thiết bị} (hệ thống A): số giao dịch và tỷ lệ gian lận tại thiết bị trong 1, 7, 30 ngày, chỉ tính các ngày đã có đủ nhãn.
+  \item \textbf{Hoàn cảnh của giao dịch}: số tiền, ban đêm, cuối tuần, và với hệ thống B là toàn bộ các thuộc tính về kênh, xác thực, mạng, tài khoản.
+\end{itemize}
+
+Nhánh chậm tính lại hồ sơ mỗi khi một ngày dữ liệu kết thúc. Nhánh nhanh lấy hồ sơ đó, cộng thêm các giao dịch từ sau lần tính gần nhất. Hai nhánh không bao giờ cùng phụ trách một ngày nên không giao dịch nào bị đếm hai lần. Mỗi ngày, hệ thống so hồ sơ do hai nhánh tính cho cùng một giao dịch và ghi lại tỷ lệ lệch.
+
+\subsection{Chấm điểm và học lại (Y1, Y4)}
+
+Mỗi hệ thống thẻ có một mô hình rừng ngẫu nhiên (\textit{Random Forest}: nhiều cây quyết định cùng bỏ phiếu). Nhánh nhanh gom giao dịch mới mỗi giây thành một lô nhỏ, tra hồ sơ và chấm điểm từng giao dịch trong lô.
+
+Cứ 7 ngày dữ liệu, mô hình được huấn luyện lại trên tối đa 60 ngày đã có đủ nhãn, và được kiểm tra trên 7 ngày có nhãn gần nhất. Mô hình mới tự thay mô hình cũ mà không phải dừng việc chấm điểm. Mô hình đầu tiên có sau 28 ngày dữ liệu, khi đã tích đủ nhãn.
+
+\subsection{Màn hình của điều tra viên (Y4)}
+
+Phần đầu của dashboard là danh sách 100 thẻ đáng ngờ nhất trong ngày của từng hệ thống (Hình~\ref{fig:dashboard}). Điểm của thẻ là điểm cao nhất trong các giao dịch của thẻ ngày hôm đó. Phần tiếp theo cho người quản lý theo dõi số giao dịch, số tiền, tỷ lệ gian lận theo ngày của từng hệ thống, và số giao dịch của hệ thống B theo ngành hàng, kênh thanh toán, kết quả xác thực (Hình~\ref{fig:tyle}).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{dashboard-L7-01.png}
+  \caption{Danh sách thẻ nghi vấn, chụp lúc hệ thống đang chạy. Cột \texttt{score} là điểm rủi ro của thẻ, \texttt{n\_tx} là số giao dịch trong ngày. Nguồn A, B là hệ thống A, B.}
+  \label{fig:dashboard}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{dashboard-L7-04.png}
+  \caption{Phần thống kê trên dashboard. Trên: tỷ lệ gian lận theo ngày của hai hệ thống thẻ, bổ sung sau 7 ngày khi nhãn về đủ. Dưới: số giao dịch theo ngày của hệ thống B, chia theo kênh thanh toán.}
+  \label{fig:tyle}
+\end{figure}
+
+\section{Triển khai}
+
+Hệ thống chạy trên AWS, vùng Singapore: một cụm Kubernetes gồm 4 máy (tổng 16 vCPU, 64 GiB bộ nhớ), kho dữ liệu trên Amazon S3, và 2 máy riêng ngoài cụm đóng vai hai hệ thống thẻ. Kafka và MongoDB đều chạy 3 bản trên 3 máy khác nhau.
+
+Hạ tầng được mô tả bằng mã (Terraform). Mỗi thay đổi mã nguồn được kiểm tra tự động; khi ra phiên bản mới, Argo CD so cụm với cấu hình trong kho mã rồi tự cập nhật.
+
+% =====================================================================
+\chapter{Kết quả}
+\label{ch:ketqua}
+
+\section{Cách đo}
+
+Lượt chạy cuối phát đủ 183 ngày dữ liệu, từ 16:22 ngày 13/12/2026 đến 04:07 ngày 14/12/2026 (giờ UTC), bắt đầu với kho dữ liệu rỗng. Trong lúc chạy, nhóm cố ý gây lỗi (dừng máy, xóa tiến trình) để đo khả năng hồi phục.
+
+Nhánh nhanh được cập nhật nhiều lần trong lượt này. Các số liệu dưới đây lấy từ phần chạy phiên bản cuối (v0.3.9), gồm ngày 154 đến 182, trừ chỗ ghi rõ là cả lượt. Phần này có 5 sự cố.
+
+\begin{table}[H]
+  \centering\small
+  \caption{Kết quả theo từng yêu cầu ở Bảng~\ref{tab:yeucau}}
+  \label{tab:ketqua}
+  \begin{tabularx}{\textwidth}{@{}P{0.7cm}P{3.8cm}LP{1.9cm}@{}}
+    \toprule
+    & \textbf{Yêu cầu} & \textbf{Kết quả} & \textbf{Đạt} \\
+    \midrule
+    Y1 & Độ trễ p95, p99 trong 1–2 giây & p95 2,6 giây, p99 3,2 giây, không tính các khoảng hồi phục sau sự cố & Không đạt \\
+    Y2 & Xử lý kịp tốc độ đến & Xử lý 767, đến 708 giao dịch/giây; phần tồn trung vị 0 bản tin & Đạt \\
+    Y3 & Tổng hợp một ngày dưới 226 giây & 157–193 giây & Đạt \\
+    Y4 & CP@100, càng gần 1 càng tốt & A 0,967–0,989; B 1,000 & Không đặt ngưỡng \\
+    Y5 & 0 giao dịch thiếu & Thiếu 45 giao dịch & Không đạt \\
+    Y6 & Nhận vào = hợp lệ + lỗi + lặp & Đúng ở mọi ngày của cả hai hệ thống & Đạt \\
+    Y7 & Tỷ lệ lệch hồ sơ gần 0 & 0 ở mọi ngày so được & Đạt \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{Cảnh báo có kịp không?}
+
+\textbf{Khi hệ thống bình thường: có điểm sau vài giây.} Một nửa số giao dịch có điểm rủi ro trong vòng 1,6 giây, 95\% trong 2,6 giây và 99\% trong 3,2 giây. Hai mức sau vượt cận trên 2 giây của Y1 lần lượt 0,6 và 1,2 giây, nên yêu cầu này chưa đạt.
+
+\textbf{Giờ cao điểm: còn dư sức.} Khi phải đọc phần tồn, nhánh nhanh xử lý tới 3.224 giao dịch/giây, bằng 2,6 lần tải cao điểm của bộ dữ liệu.
+
+\textbf{Khi có sự cố: chậm nhất hơn hai phút.} Nặng nhất là lần dừng hẳn một máy của cụm trong 10 phút. Giao dịch lâu nhất phải chờ 130 giây mới có điểm, và độ trễ trở về bình thường sau 158 giây, khi máy kia vẫn đang dừng. Tính cả các khoảng hồi phục, p99 là 71,2 giây.
+
+\section{Điều tra viên có mất công vô ích không?}
+
+\textbf{Gần như không.} Ở hệ thống A, trong 100 thẻ đầu danh sách mỗi ngày có trung bình 97–99 thẻ đúng là bị gian lận. Ở B là cả 100 thẻ. Các số này đo trên tập kiểm tra của 4 lần huấn luyện cuối của mỗi hệ thống.
+
+Con số tuyệt đối của B cần đọc kèm giới hạn ở mục~\ref{sec:gioihan}: vài thuộc tính của bộ dữ liệu gần như quyết định luôn nhãn. Ở A, dấu hiệu phải suy ra từ lịch sử nên bài toán khó hơn: khi xét mọi giao dịch thay vì chỉ 100 thẻ đầu, chỉ số PR-AUC (giải thích ở Hình~\ref{fig:model}) của A là 0,594–0,614, của B là 0,987–0,988.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{models.png}
+  \caption{Trái: chất lượng mô hình qua các lần huấn luyện. PR-AUC là diện tích dưới đường cong giữa độ chính xác và độ phủ của cảnh báo, từ 0 đến 1. Phải: thời gian huấn luyện theo số giao dịch dùng để học (triệu dòng).}
+  \label{fig:model}
+\end{figure}
+
+\textbf{Hệ thống cần khoảng hai tháng dữ liệu để ổn định.} Trong các lần huấn luyện đầu, CP@100 của A có lúc chỉ còn 0,48 (ngày 48), tức hơn nửa số lượt kiểm tra là mất công. Từ ngày 62, chỉ số này giữ trong khoảng 0,96–0,99 (Hình~\ref{fig:model}). Khi đưa vào dùng thật, giai đoạn đầu cần được xem là giai đoạn chạy thử.
+
+\textbf{Nhưng phần lớn gian lận vẫn chưa được kiểm tra.} Với khoảng 98 thẻ đúng mỗi ngày trên 749 thẻ gian lận, đội điều tra chạm tới khoảng 13\% số thẻ gian lận của A; với B là 100 trên 4.007 thẻ, tức khoảng 2,5\%. Cả hai đã sát mức tối đa ở Bảng~\ref{tab:tran} (14,05\% và 2,50\%). Chừng nào còn 100 thẻ mỗi ngày, cải thiện mô hình gần như không làm tăng số thẻ gian lận được kiểm tra. Hai hướng có tác dụng là tăng số thẻ kiểm tra được mỗi ngày, hoặc xếp hạng theo số tiền có thể mất thay vì chỉ theo xác suất gian lận.
+
+\section{Số liệu có tin được không?}
+
+\textbf{Đếm khớp.} Ở mọi ngày và cả hai hệ thống, số bản tin nhận vào bằng đúng số hợp lệ cộng số lỗi cộng số lặp. Các bản tin gửi lặp sau khi máy phát khởi động lại (49–398 bản tin mỗi ngày bị ảnh hưởng) đều được loại.
+
+\textbf{Điểm được chấm trên đúng hồ sơ.} Hồ sơ dùng lúc chấm điểm khớp hoàn toàn với hồ sơ tính lại từ dữ liệu gốc ở mọi ngày so được. Có 4 ngày của hệ thống B không so được, vì điểm đã hết hạn lưu trước khi bước so sánh chạy.
+
+Trong cả lượt, có 4 ngày của hệ thống A (ngày 130–133) bị lệch ở 10–100\% số giao dịch. Lúc đó một máy bị dừng khiến hồ sơ thiết bị ghi muộn, và giao dịch được chấm khi chưa có lịch sử của thiết bị.
+
+\textbf{Có mất một ít giao dịch.} Hệ thống thiếu 45 giao dịch trong phần chạy v0.3.9 và 72 giao dịch trong cả lượt, trên tổng số khoảng 32,7 triệu. Trong 72 giao dịch đó, 61 giao dịch mất ở \emph{khâu gửi}: máy phát gửi đúng lúc một máy Kafka dừng và không gửi lại. 11 giao dịch còn lại mất khi chuyển máy phát sang máy khác. Khâu gửi đã được sửa sau lượt chạy này (mục~\ref{sec:guilai}).
+
+% =====================================================================
+\chapter{Bài học, hạn chế và hướng phát triển}
+
+\section{Bài học kinh nghiệm}
+
+Các bài học dưới đây đều rút ra từ số liệu đo trên cụm AWS, qua bốn lượt chạy thử và lượt chạy cuối.
+
+\subsection{Đọc lịch sử là phần chậm nhất, không phải chấm điểm}
+
+\baiHoc
+{Ở lượt thử đầu, p95 của độ trễ là 26–56 giây. Sau khi khởi động lại nhánh nhanh, mất 25 phút mới xử lý hết 30.737 bản tin tồn.}
+{Để có thói quen 30 ngày của khách, mỗi lô nhỏ phải đọc từng bản ghi trong một bảng 5,2 triệu bản ghi trên MongoDB, mất 1,3–4,9 giây.}
+{Tạo chỉ mục chứa sẵn mọi cột cần đọc, để MongoDB trả kết quả ngay từ chỉ mục.}
+{Bước đọc còn 0,12 giây ở A và 0,05 giây ở B; p95 của độ trễ còn 4,3 giây.}
+
+\subsection{Việc nào có hạn chót thì làm trước}
+
+\baiHoc
+{Cứ sau mỗi lần huấn luyện lại, tỷ lệ lệch hồ sơ của A tăng lên 100\% rồi mới giảm dần trong 5–6 ngày dữ liệu.}
+{Huấn luyện tranh CPU với việc tổng hợp hằng ngày. Bước tính hồ sơ thiết bị nằm ở giữa việc tổng hợp nên ghi muộn.}
+{Đưa bước tính hồ sơ thiết bị lên đầu, vì nhánh nhanh cần nó trước khi ngày mới bắt đầu.}
+{Tỷ lệ lệch về 0 kể cả ngày có huấn luyện. Hồ sơ thiết bị sẵn sàng sau khoảng 95 giây, hạn là 196 giây.}
+
+\subsection{Chia dữ liệu theo ngày thì dọn dẹp gần như miễn phí}
+
+\baiHoc
+{Việc tổng hợp một ngày mất 171–217 giây trên 226 giây cho phép.}
+{Ghi số liệu ngày mới và xóa ngày cũ đều phải sửa từng bản ghi trong một bảng chung 5,2 triệu bản ghi.}
+{Mỗi ngày một bảng riêng; hết hạn thì xóa nguyên bảng.}
+{Bước xóa từ 23–48 giây còn 2 giây; cả việc tổng hợp còn 124–147 giây.}
+
+\subsection{Chia nhỏ hơn không phải lúc nào cũng nhanh hơn}
+
+\baiHoc
+{Để tận dụng thêm lõi xử lý, phiên bản v0.3.7 chia mỗi lô thành 4 phần chạy song song. p95 của độ trễ tăng từ 3,3 lên 9,1 giây.}
+{Mỗi lô, chương trình điều phối của Spark phải dựng lại một kế hoạch tính toán lớn, mất khoảng 1 giây. Xử lý chậm hơn thì lô sau lại to hơn.}
+{Gộp toàn bộ phần tra cứu và tính hồ sơ vào một hàm chạy trên từng phần dữ liệu, kế hoạch tính toán chỉ còn vài bước.}
+{Dựng kế hoạch còn 0,07 giây; p95 còn 2,6 giây ở v0.3.9.}
+
+\subsection{Xử lý lại thì được, đếm lại thì không}
+
+\baiHoc
+{Sau khi máy phát khởi động lại, một số khách có số giao dịch cao hơn thực tế.}
+{Máy phát gửi lại các giao dịch chưa kịp ghi nhận. Kho dữ liệu loại được bản lặp nhưng nhánh nhanh vẫn chấm và cộng thêm lần nữa.}
+{Nhánh nhanh bỏ qua giao dịch đã có điểm. Mỗi lần cộng vào hồ sơ có kèm số thứ tự của lô, nên chạy lại cùng lô không cộng trùng.}
+{Ở lượt thử sau, 3 giao dịch được gửi hai lần và đều chỉ được đếm một.}
+
+\subsection{Gửi xong chưa phải là đã nhận}
+\label{sec:guilai}
+
+\baiHoc
+{Lượt chạy cuối mất 61 giao dịch vào đúng những lúc một máy Kafka dừng hoặc khởi động lại.}
+{Máy phát không kiểm tra kết quả gửi và không gửi lại, nhưng vẫn ghi nhận là đã phát xong.}
+{Chỉ ghi nhận tiến độ khi Kafka xác nhận ít nhất 2 bản sao đã lưu; lỗi thì gửi lại tối đa 30 lần.}
+{Trên cụm thử 3 máy Kafka với 136.738 sự kiện và cùng kịch bản lỗi: bản cũ mất 65 sự kiện, bản mới mất 0. Bản mới chưa được chạy lại trên đủ 183 ngày.}
+
+\subsection{Thành phần phụ cũng có thể làm dừng cả hệ thống}
+
+\baiHoc
+{Khi dừng một máy trong 10 phút, Kafka và MongoDB vẫn chạy, nhưng việc tổng hợp hằng ngày đứng lại và lần huấn luyện ngày 125 của B bị mất.}
+{Dịch vụ kiểm tra cấu hình của Spark chỉ có một bản, nằm đúng trên máy bị dừng. Không có nó, không công việc Spark nào được tạo.}
+{Chạy 2 bản trên 2 máy khác nhau.}
+{Cấu hình mới đã có trong kho mã. Khả năng chịu lỗi của riêng thay đổi này chưa được đo.}
+
+\section{Hạn chế}
+
+\begin{itemize}
+  \item \textbf{Dữ liệu tổng hợp.} Các kết quả về chất lượng cảnh báo chưa nói được hệ thống sẽ hoạt động ra sao với gian lận thật, vốn thay đổi cách thức liên tục.
+  \item \textbf{Nhãn đơn giản hóa.} Đồ án giả định mọi gian lận đều được phát hiện sau đúng 7 ngày. Thực tế có vụ lâu hơn và có vụ không bao giờ được báo.
+  \item \textbf{Hai hệ thống thẻ chưa nối được khách hàng.} Dữ liệu không có thông tin để biết một người dùng thẻ ở cả hai nơi, nên dấu hiệu ở hệ thống này chưa giúp cảnh báo cho hệ thống kia.
+  \item \textbf{Hai yêu cầu chưa đạt}: độ trễ p95, p99 (Y1) và không mất giao dịch (Y5).
+\end{itemize}
+
+\section{Hướng phát triển}
+
+\begin{itemize}
+  \item \textbf{Xếp hạng theo số tiền có thể mất.} Lấy xác suất gian lận nhân với số tiền giao dịch để xếp danh sách. Với cùng 100 thẻ mỗi ngày, mức tối đa phủ được là 55,04\% số tiền gian lận ở A và 23,06\% ở B (Bảng~\ref{tab:tran}).
+  \item \textbf{Đưa kết luận của điều tra viên vào ngay trên dashboard}, để nhãn quay về sớm hơn thay vì chờ khiếu nại.
+  \item \textbf{Cập nhật hồ sơ khách theo kiểu cộng dồn.} Giữ sẵn tổng của từng cửa sổ thời gian để mỗi lần chấm điểm chỉ đọc vài con số thay vì khoảng 70 bản ghi mỗi khách, nhằm giảm độ trễ.
+  \item \textbf{Tự tăng giảm số máy theo tải}, để giờ cao điểm có thêm sức và ban đêm bớt chi phí.
+\end{itemize}
+
+% =====================================================================
+\begin{thebibliography}{99}
+\addcontentsline{toc}{chapter}{\bibname}
+\small
+\bibitem{ecb} European Central Bank, \emph{Report on card fraud in 2020 and 2021}, 05/2023. \url{https://www.ecb.europa.eu/pub/cardfraud/html/ecb.cardfraudreport202305~5d832d6515.en.html}
+\bibitem{danske} Teradata, \emph{Danske Bank: Innovating in Artificial Intelligence and Deep Learning to Detect Sophisticated Fraud}, 07/2017. \url{https://www.teradata.com/blogs/danske-bank-innovating-in-artificial-intelligence}
+\bibitem{mastercard} Mastercard, \emph{2025 Annual Letter to Shareholders}, 04/2026. \url{https://www.mastercard.com/global/en/news-and-trends/stories/2026/Michael-Miebach-ceo-2025-annual-letter-to-shareholders.html}
+\bibitem{visa} Visa, \emph{Fiscal 2025 Annual Report}. \url{https://s29.q4cdn.com/385744025/files/doc_downloads/2025/Visa-Fiscal-2025-Annual-Report.pdf}
+\bibitem{napas} Lao Động, \emph{NAPAS tăng tốc chuyển đổi số, mở rộng thanh toán QR và dịch vụ Tap and Pay trong năm 2025}. \url{https://news.laodong.vn/thong-tin-doanh-nghiep/napas-tang-toc-chuyen-doi-so-mo-rong-thanh-toan-qr-va-dich-vu-tap-and-pay-trong-nam-2025-1614591.ldo}
+\bibitem{javelin} Javelin Strategy \& Research, \emph{Convergence and Control: The Future of Credit Issuing Platforms}, 02/2026. \url{https://www.fisglobal.com/-/media/fisglobal/files/PDF/white-paper/Tech-Convergence-and-Control-The-Future-of-Credit-Issuing-Platforms-FIS.pdf}
+\bibitem{fdhfraud} Y.-A. Le Borgne và cộng sự, \emph{Reproducible Machine Learning for Credit Card Fraud Detection -- Practical Handbook}, mục Credit card fraud scenarios. \url{https://fraud-detection-handbook.github.io/fraud-detection-handbook/Chapter_2_Background/CreditCardFraud.html}
+\bibitem{fdhfds} \emph{Practical Handbook}~\cite{fdhfraud}, mục Credit card fraud detection system. \url{https://fraud-detection-handbook.github.io/fraud-detection-handbook/Chapter_2_Background/FDS.html}
+\bibitem{scarff} F. Carcillo và cộng sự, \emph{SCARFF: a Scalable Framework for Streaming Credit Card Fraud Detection with Spark}, Information Fusion, tập 41, 2018, tr. 182--194. \url{https://arxiv.org/abs/1709.08920}
+\bibitem{fdhbaseline} \emph{Practical Handbook}~\cite{fdhfraud}, mục Baseline fraud detection system. \url{https://fraud-detection-handbook.github.io/fraud-detection-handbook/Chapter_3_GettingStarted/BaselineModeling.html}
+\bibitem{fdhcost} \emph{Practical Handbook}~\cite{fdhfraud}, mục Threshold-based metrics. \url{https://fraud-detection-handbook.github.io/fraud-detection-handbook/Chapter_4_PerformanceMetrics/ThresholdBased.html}
+\bibitem{fdhtopk} \emph{Practical Handbook}~\cite{fdhfraud}, mục Precision top-k metrics. \url{https://fraud-detection-handbook.github.io/fraud-detection-handbook/Chapter_4_PerformanceMetrics/TopKBased.html}
+\bibitem{fdhsim} \emph{Practical Handbook}~\cite{fdhfraud}, mục Transaction data simulator. \url{https://fraud-detection-handbook.github.io/fraud-detection-handbook/Chapter_3_GettingStarted/SimulatedDataset.html}
+\bibitem{credittransact} M. Sidratul, S. Dewanjee, \emph{CreditTransAct: A Profile-Driven Dataset for Scalable Credit Card Fraud Detection}, Mendeley Data, V1, 2026. \url{https://data.mendeley.com/datasets/y64bbnm2s3/1}
+\end{thebibliography}
+
+\end{document}
