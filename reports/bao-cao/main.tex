@@ -601,6 +601,27 @@ Hồ sơ của khách, hồ sơ của thiết bị và điểm rủi ro nằm tr
   \item \textbf{Hoàn cảnh của giao dịch}: số tiền, ban đêm, cuối tuần, và với hệ thống B là toàn bộ các thuộc tính về kênh, xác thực, mạng, tài khoản.
 \end{itemize}
 
+Bảng~\ref{tab:hosovidu} là hồ sơ của giao dịch gian lận ở Bảng~\ref{tab:truongA}, diễn ra ngày 23/09. Các con số của khách tính cả giao dịch này.
+
+\begin{table}[H]
+  \centering\small
+  \caption{Hồ sơ của khách 20321 và thiết bị 41484 đối với giao dịch 17013507}
+  \label{tab:hosovidu}
+  \begin{tabular}{lrrr}
+    \toprule
+    & \textbf{1 ngày} & \textbf{7 ngày} & \textbf{30 ngày} \\
+    \midrule
+    Khách: số giao dịch & 4 & 28 & 104 \\
+    Khách: số tiền trung bình mỗi giao dịch & 52,57 & 62,52 & 55,56 \\
+    \midrule
+    Thiết bị: số giao dịch & 0 & 8 & 27 \\
+    Thiết bị: số giao dịch gian lận & 0 & 5 & 5 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Khách này chi như thường lệ: số tiền của giao dịch bằng 0,94 lần mức trung bình 30 ngày. Dấu hiệu nằm ở thiết bị: 5 trong 8 giao dịch của 7 ngày là gian lận. Các cửa sổ của thiết bị kết thúc ở ngày 14/09, tức 9 ngày trước giao dịch, vì nhãn đến sau 7 ngày và hồ sơ thiết bị được tính trước 2 ngày.
+
 Nhánh chậm tính lại hồ sơ mỗi khi một ngày dữ liệu kết thúc. Nhánh nhanh lấy hồ sơ đó, cộng thêm các giao dịch từ sau lần tính gần nhất. Hai nhánh không bao giờ cùng phụ trách một ngày nên không giao dịch nào bị đếm hai lần.
 
 Để kiểm tra hồ sơ có đúng không, hệ thống làm lại phép tính sau khi ngày kết thúc. Ví dụ, lúc chấm một giao dịch, nhánh nhanh thấy khách có 5 giao dịch trong 7 ngày qua. Nhánh chậm đếm lại từ dữ liệu gốc: cũng ra 5 thì hồ sơ đúng, ra 6 thì giao dịch đó đã bị chấm bằng hồ sơ sai.
@@ -617,14 +638,14 @@ Màn hình theo dõi (\textit{dashboard}) là một trang web gồm ba phần. P
 
 \begin{figure}[H]
   \centering
-  \includegraphics[width=\textwidth]{dashboard-L7-01.png}
+  \includegraphics[width=0.9\textwidth]{dashboard-L7-01.png}
   \caption{Danh sách thẻ nghi vấn, chụp lúc hệ thống đang chạy. Cột \texttt{score} là điểm rủi ro của thẻ, \texttt{n\_tx} là số giao dịch trong ngày.}
   \label{fig:dashboard}
 \end{figure}
 
 \begin{figure}[H]
   \centering
-  \includegraphics[width=\textwidth]{dashboard-L7-04.png}
+  \includegraphics[width=0.8\textwidth]{dashboard-L7-04.png}
   \caption{Phần thống kê trên dashboard. Trên: tỷ lệ gian lận theo ngày của hai hệ thống thẻ, bổ sung sau 7 ngày khi nhãn về đủ. Dưới: số giao dịch theo ngày của hệ thống B, chia theo kênh thanh toán.}
   \label{fig:tyle}
 \end{figure}

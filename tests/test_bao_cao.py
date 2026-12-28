@@ -22,6 +22,10 @@ ELSEWHERE = {
         ("14,05", "55,04", "68,08", "95,50", "2,50", "23,06", "12,48", "57,12", "24,95", "77,13"),
         "tools/card_coverage.py",
     ),
+    **dict.fromkeys(
+        ("52,57", "62,52", "55,56", "0,94"),
+        "hồ sơ giao dịch A 17013507, tính từ data/prepared/A theo cửa sổ của features.py",
+    ),
 }
 DECIMAL = re.compile(r"(?<![\d.,])\d+,\d+(?![\d,])")
 
