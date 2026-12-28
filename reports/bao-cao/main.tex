@@ -297,8 +297,9 @@ Kịch bản của đồ án là một ngân hàng có hai hệ thống xử lý
     \midrule
     Nguồn gốc & Bộ mô phỏng giao dịch~\cite{fdhsim}, số khách và số thiết bị gấp 10 lần bản gốc & Phần dữ liệu thô của một bộ dữ liệu tổng hợp~\cite{credittransact} \\
     Số giao dịch & 17.689.571 & 15.000.000 \\
-    Số khách & 50.000 & 470.000 khách có hồ sơ và 1,5 triệu khách vãng lai \\
-    Bản tin & 5 trường: mã giao dịch, thời điểm, khách, thiết bị, số tiền & 18 trường: mã giao dịch, thời điểm, khách, số tiền và 14 thuộc tính về kênh thanh toán, xác thực, loại mạng, ngành hàng, tài khoản \\
+    Số khách & 50.000 & 470.000 khách có tài khoản và 1,5 triệu khách vãng lai \\
+    Số thiết bị & 100.000 & Không có thông tin \\
+    Bản tin & 5 trường (Bảng~\ref{tab:truongA}) & 18 trường (Bảng~\ref{tab:truongB}) \\
     Số giao dịch gian lận & 147.972 & 735.224 \\
     Gian lận, \% số giao dịch & 0,84\% & 4,90\% \\
     Gian lận, \% tổng số tiền & 2,08\% & 20,79\% \\
@@ -310,7 +311,109 @@ Hai hệ thống bổ sung cho nhau về nghiệp vụ. A biết \emph{thiết b
 
 Ở cả hai hệ thống, gian lận chiếm phần tiền lớn hơn phần số lượng, tức một giao dịch gian lận có số tiền trung bình cao hơn giao dịch thường.
 
-\textbf{Luồng nhãn.} Kết luận của bộ phận điều tra cho cả hai hệ thống đi chung một luồng riêng, tách khỏi luồng giao dịch. Chỉ giao dịch gian lận mới có bản ghi nhãn; giao dịch không có nhãn được coi là hợp pháp.
+\subsection{Dữ liệu của hệ thống A}
+\label{sec:dulieuA}
+
+Dữ liệu của A do một bộ mô phỏng sinh ra~\cite{fdhsim}. Mỗi khách có một vị trí trên bản đồ và thói quen chi tiêu riêng:
+
+\begin{itemize}
+  \item \emph{Tần suất}: mỗi khách có một mức trung bình từ 0 đến 4 giao dịch mỗi ngày.
+  \item \emph{Số tiền}: mỗi khách có một mức chi trung bình từ 5 đến 100 đơn vị tiền mỗi giao dịch; từng giao dịch dao động quanh mức đó.
+  \item \emph{Nơi giao dịch}: khách chỉ dùng các thiết bị ở gần mình, trung bình khoảng 80 thiết bị.
+  \item \emph{Giờ giao dịch}: đông nhất vào giữa trưa, thưa dần về hai đầu ngày.
+\end{itemize}
+
+\begin{table}[H]
+  \centering\small
+  \caption{Bản tin giao dịch của hệ thống A}
+  \label{tab:truongA}
+  \begin{tabular}{lll}
+    \toprule
+    \textbf{Trường} & \textbf{Ý nghĩa} & \textbf{Ví dụ} \\
+    \midrule
+    \texttt{TRANSACTION\_ID} & Mã giao dịch & 17013507 \\
+    \texttt{TX\_DATETIME} & Thời điểm giao dịch & 2018-09-23 23:45:52 \\
+    \texttt{CUSTOMER\_ID} & Mã khách & 20321 \\
+    \texttt{TERMINAL\_ID} & Mã thiết bị & 41484 \\
+    \texttt{TX\_AMOUNT} & Số tiền & 52,47 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Gian lận ở A sinh theo ba kịch bản:
+
+\begin{enumerate}
+  \item \emph{Số tiền lớn}: mọi giao dịch trên 220 đơn vị tiền là gian lận.
+  \item \emph{Thiết bị bị xâm nhập}: mỗi ngày có 20 thiết bị bị chọn ngẫu nhiên; mọi giao dịch tại đó trong 28 ngày là gian lận, số tiền giữ nguyên.
+  \item \emph{Khách bị lộ thẻ}: mỗi ngày có 30 khách bị chọn ngẫu nhiên; trong 14 ngày, một phần ba số giao dịch của họ là gian lận, với số tiền bị nhân 5.
+\end{enumerate}
+
+Giao dịch ví dụ ở Bảng~\ref{tab:truongA} là một giao dịch gian lận. Số tiền 52,47 không có gì lạ, nên nhìn riêng bản tin thì không nhận ra được.
+
+\subsection{Dữ liệu của hệ thống B}
+\label{sec:dulieuB}
+
+Dữ liệu của B lấy từ một bộ dữ liệu tổng hợp 15 triệu giao dịch thẻ tín dụng~\cite{credittransact}. Đồ án giữ các cột là dữ kiện của chính giao dịch hoặc trạng thái tài khoản lúc đó (Bảng~\ref{tab:truongB}). Các con số tính từ lịch sử do hệ thống tự tính.
+
+\begin{table}[H]
+  \centering\small
+  \caption{Bản tin giao dịch của hệ thống B, 18 trường}
+  \label{tab:truongB}
+  \begin{tabularx}{\textwidth}{P{2.1cm}P{4.6cm}L}
+    \toprule
+    \textbf{Nhóm} & \textbf{Trường} & \textbf{Các giá trị, hoặc ví dụ} \\
+    \midrule
+    Định danh & Mã giao dịch & Ví dụ \texttt{TXN\_0\_0000001} \\
+     & Mã khách & Ví dụ \texttt{CUST\_A\_0016056} \\
+     & Thời điểm & Ví dụ 2018-05-20 19:46:06 \\
+    \midrule
+    Giao dịch & Số tiền & Ví dụ 109,24 \\
+     & Kênh thanh toán & Có thẻ: chip, quẹt từ, chạm. Không cần thẻ: trực tuyến, điện thoại hoặc thư, nhập tay số thẻ \\
+     & Ngành hàng & Tạp hóa, bán lẻ, du lịch, hóa đơn tiện ích, điện tử, nhà hàng, y tế, hàng xa xỉ, tiền mã hóa và thẻ quà tặng \\
+     & Vị trí đơn vị chấp nhận thẻ & Cùng thành phố, cùng nước, nước láng giềng, nước ở xa \\
+     & Tốc độ giao hàng & Tiêu chuẩn, nhanh, qua đêm, trong ngày, nhận tại cửa hàng \\
+    \midrule
+    Mạng và phiên & Loại địa chỉ mạng & Gia đình, công ty, mạng riêng ảo, máy trung gian, trung tâm dữ liệu, Tor (mạng ẩn danh) \\
+     & Loại kết nối & Wi-Fi, di động, mạng riêng ảo của công ty, trung tâm dữ liệu \\
+     & Thời lượng phiên & Số giây, ví dụ 50,9 \\
+     & Số lần nhập sai trước khi thành công & Từ 0 đến 6, hoặc 10 \\
+    \midrule
+    Xác thực & Mã bảo mật của thẻ (CVV) & Khớp, khớp mã trên chip, sai, không cung cấp \\
+     & 3-D Secure (bước xác thực chủ thẻ khi mua trực tuyến) & Qua không cần hỏi, hỏi và qua, hỏi và trượt, bị bỏ qua, thẻ chưa đăng ký \\
+     & Cách mã hóa số thẻ & Mã thay thế của chip, của ví điện tử, của ngân hàng; số thẻ gốc gửi trực tuyến, số thẻ gốc nhập tay \\
+    \midrule
+    Tài khoản & Tuổi tài khoản & Số ngày, ví dụ 1059 \\
+     & Lần đổi thông tin đăng nhập gần nhất & Trong 24 giờ, 1–7 ngày, 7–30 ngày, không đổi gần đây, không áp dụng \\
+     & Nhóm khách & Lâu năm, thường, mới, vãng lai \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Khách của B chia thành bốn nhóm (Bảng~\ref{tab:nhomkhach}). Tỷ lệ gian lận tăng dần từ khách lâu năm đến khách vãng lai. Mỗi khách vãng lai chỉ có đúng một giao dịch, nên hệ thống không có lịch sử nào của họ để so sánh.
+
+\begin{table}[H]
+  \centering\small
+  \caption{Bốn nhóm khách của hệ thống B}
+  \label{tab:nhomkhach}
+  \begin{tabular}{lrr}
+    \toprule
+    \textbf{Nhóm khách} & \textbf{\% số giao dịch của B} & \textbf{Tỷ lệ gian lận trong nhóm} \\
+    \midrule
+    Lâu năm & 40\% & 2,61\% \\
+    Thường & 30\% & 4,10\% \\
+    Mới & 20\% & 7,10\% \\
+    Vãng lai & 10\% & 12,08\% \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Gian lận ở B được sinh theo bốn cụm dấu hiệu: giao dịch không cần thẻ, dò thẻ bằng chương trình tự động, chiếm đoạt tài khoản, và di chuyển nhanh bất thường giữa các địa điểm.
+
+Bộ dữ liệu gốc chỉ ghi khung giờ (đêm, sáng, chiều, tối). Khi chuẩn bị dữ liệu, mỗi giao dịch được gán ngẫu nhiên một ngày trong 183 ngày và một giờ trong đúng khung giờ của nó.
+
+\subsection{Luồng nhãn}
+
+Kết luận của bộ phận điều tra cho cả hai hệ thống đi chung một luồng riêng, tách khỏi luồng giao dịch. Mỗi bản ghi nhãn gồm tên hệ thống thẻ, mã giao dịch, kết luận gian lận và thời điểm có kết luận. Chỉ giao dịch gian lận mới có bản ghi nhãn; giao dịch không có nhãn được coi là hợp pháp.
 
 \section{Phát lại 183 ngày trong nửa ngày}
 \label{sec:phatlai}
@@ -339,8 +442,8 @@ Tỷ lệ gian lận chung của B là 4,90\%. Bảng~\ref{tab:tinhieu} liệt k
     Số tiền từ 1.000 đến dưới 9.999 đơn vị tiền & 48,58\% & 1,96\% & 19,42\% \\
     Phiên giao dịch dưới 30 giây & 46,34\% & 7,10\% & 67,12\% \\
     Đổi thông tin đăng nhập trong 24 giờ trước đó & 39,60\% & 4,28\% & 34,61\% \\
-    Mã bảo mật của thẻ (CVV) sai & 38,17\% & 6,11\% & 47,61\% \\
-    Không qua được 3-D Secure (bước xác thực chủ thẻ khi mua trực tuyến) & 37,99\% & 4,58\% & 35,50\% \\
+    CVV sai & 38,17\% & 6,11\% & 47,61\% \\
+    Không qua được 3-D Secure & 37,99\% & 4,58\% & 35,50\% \\
     Đơn vị chấp nhận thẻ ở nước ngoài, không phải nước láng giềng & 29,89\% & 6,79\% & 41,38\% \\
     Mua tiền mã hóa, thẻ quà tặng & 27,22\% & 4,60\% & 25,52\% \\
     Giao dịch từ 0 đến 6 giờ sáng & 23,48\% & 11,20\% & 53,66\% \\
@@ -420,9 +523,9 @@ Hai kết luận rút ra từ bảng này. Với 100 thẻ mỗi ngày, \textbf{
 Các con số trong chương này phản ánh cách hai bộ dữ liệu được tạo ra, không phải hành vi gian lận đo từ khách hàng thật.
 
 \begin{itemize}
-  \item Ở A, gian lận sinh theo ba kịch bản cố định~\cite{fdhsim}: số tiền vượt một ngưỡng, thiết bị bị xâm nhập trong 28 ngày, khách bị lộ thẻ trong 14 ngày.
+  \item Ở A, toàn bộ gian lận thuộc ba kịch bản cố định ở mục~\ref{sec:dulieuA}.
   \item Ở B, một số giá trị gần như quyết định luôn nhãn: giao dịch có đúng 4, 6 hoặc 10 lần nhập sai trước khi thành công có tỷ lệ gian lận từ 99,99\% trở lên, trong khi 5 lần chỉ là 0,50\%.
-  \item Bộ dữ liệu của B chỉ có khung giờ, không có ngày. Ngày và giờ cụ thể của giao dịch được gán ngẫu nhiên khi chuẩn bị dữ liệu.
+  \item Ngày giao dịch của B được gán ngẫu nhiên (mục~\ref{sec:dulieuB}), nên khoảng cách giữa các giao dịch của một khách không phản ánh thói quen của khách đó.
   \item Gian lận chiếm 2,08\% tổng số tiền ở A và 20,79\% ở B, cao hơn nhiều mức 0,028\% của các thẻ phát hành trong khu vực SEPA~\cite{ecb}.
 \end{itemize}
 
