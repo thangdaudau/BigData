@@ -56,6 +56,8 @@ Người dùng là **điều tra viên**, mỗi ngày kiểm tra được **100 
 
 ![Gian lận dồn vào ít thiết bị](analysis/a_terminals.png)
 
+Trong hình, *terminal* là thiết bị thanh toán
+
 Bản tin chỉ có: mã giao dịch, thời điểm, khách, thiết bị, số tiền
 
 - **Thiết bị bị xâm nhập:** 5% số thiết bị nhiều gian lận nhất chứa **65,88%** số giao dịch gian lận
@@ -146,7 +148,7 @@ Lượt chạy 183 ngày dữ liệu trên AWS, có cố ý gây sự cố; số
 ![95% giao dịch có điểm trong bao nhiêu giây](thuyet-trinh-do-tre.png)
 
 - Ngày thường: 95% giao dịch có điểm trong 2–3 giây
-- Hai cột cao là cùng **một lần tắt máy**, kéo dài 10 phút
+- Hai cột cao là cùng **một lần tắt máy**: khi phát lại nhanh, một ngày dữ liệu chỉ dài 226 giây thật
 
 ---
 
