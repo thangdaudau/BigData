@@ -534,7 +534,7 @@ Nhánh nhanh được cập nhật nhiều lần trong lượt này. Các số l
     & \textbf{Yêu cầu} & \textbf{Kết quả} & \textbf{Đạt} \\
     \midrule
     Y1 & Độ trễ p95, p99 trong 1–2 giây & p95 2,6 giây, p99 3,2 giây, không tính các khoảng hồi phục sau sự cố & Không đạt \\
-    Y2 & Xử lý kịp tốc độ đến & Xử lý 767, đến 708 giao dịch/giây; phần tồn trung vị 0 bản tin, lớn nhất 11.310 bản tin lúc dừng một máy & Đạt \\
+    Y2 & Xử lý kịp tốc độ đến & Đến 708, xử lý được 767 giao dịch/giây; phần tồn trung vị 0, lớn nhất 11.310 bản tin lúc dừng một máy & Đạt \\
     Y3 & Tổng hợp một ngày dưới 226 giây & 157–193 giây & Đạt \\
     Y4 & CP@100, càng gần 1 càng tốt & A 0,967–0,989; B 1,000 & Không đặt ngưỡng \\
     Y5 & 0 giao dịch thiếu & Thiếu 45 giao dịch & Không đạt \\
@@ -571,13 +571,13 @@ Con số tuyệt đối của B cần đọc kèm giới hạn ở mục~\ref{se
 
 \section{Số liệu có tin được không?}
 
-\textbf{Đếm khớp.} Số bản tin nhận vào khớp ở mọi ngày (Y6). Có 3 ngày nhận bản tin lặp sau khi máy phát khởi động lại, mỗi ngày 49–398 bản tin, và tất cả đều được loại. Bản tin lỗi trong cả lượt là 341 giao dịch của hệ thống A có số tiền bằng 0.
+\textbf{Đếm khớp.} Mỗi bản tin nhận vào được xếp là hợp lệ, lỗi hoặc lặp. Ở mọi ngày, tổng ba loại bằng đúng số bản tin nhận vào, tức không bản tin nào biến mất bên trong hệ thống (Y6). Có 3 ngày nhận bản tin lặp sau khi máy phát khởi động lại, mỗi ngày 49–398 bản tin, và tất cả đều được loại. Bản tin lỗi trong cả lượt là 341 giao dịch của hệ thống A có số tiền bằng 0.
 
 \textbf{Điểm được chấm trên đúng hồ sơ.} Hệ thống kiểm tra lại được 89\% số giao dịch của các ngày 154–181, và không giao dịch nào bị chấm bằng hồ sơ sai (Y7). 11\% còn lại, trong đó có trọn 4 ngày của hệ thống B, không kiểm tra được vì hồ sơ dùng lúc chấm đã hết hạn lưu.
 
 Trong cả lượt, có 4 ngày của hệ thống A (ngày 130–133) mà 10–100\% số giao dịch mỗi ngày bị chấm bằng hồ sơ sai. Lúc đó một máy bị dừng khiến hồ sơ thiết bị ghi muộn, và giao dịch được chấm khi chưa có lịch sử của thiết bị.
 
-\textbf{Có mất một ít giao dịch.} Hệ thống thiếu 45 giao dịch trong phần chạy v0.3.9 và 72 giao dịch trong cả lượt, trên tổng số khoảng 32,7 triệu. Trong 72 giao dịch đó, 61 giao dịch mất ở khâu gửi vào Kafka (mục~\ref{sec:guilai}), 11 giao dịch còn lại mất khi chuyển việc phát dữ liệu sang máy khác.
+\textbf{Có mất một ít giao dịch trước khi vào hệ thống.} So với số giao dịch đã phát, hệ thống nhận thiếu 45 giao dịch trong phần chạy v0.3.9 (Y5) và 72 giao dịch trong cả lượt, trên tổng số khoảng 32,7 triệu. Trong 72 giao dịch đó, 61 giao dịch mất ở khâu gửi vào Kafka (mục~\ref{sec:guilai}), 11 giao dịch còn lại mất khi chuyển việc phát dữ liệu sang máy khác.
 
 % =====================================================================
 \chapter{Bài học, hạn chế và hướng phát triển}
