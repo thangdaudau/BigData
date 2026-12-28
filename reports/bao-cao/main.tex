@@ -411,7 +411,25 @@ Bộ dữ liệu gốc chỉ ghi khung giờ (đêm, sáng, chiều, tối). Khi
 
 \subsection{Luồng nhãn}
 
-Kết luận của bộ phận điều tra cho cả hai hệ thống đi chung một luồng riêng, tách khỏi luồng giao dịch. Mỗi bản ghi nhãn gồm tên hệ thống thẻ, mã giao dịch, kết luận gian lận và thời điểm có kết luận. Chỉ giao dịch gian lận mới có bản ghi nhãn; giao dịch không có nhãn được coi là hợp pháp.
+Kết luận của bộ phận điều tra cho cả hai hệ thống đi chung một luồng riêng, tách khỏi luồng giao dịch. Chỉ giao dịch gian lận mới có bản tin nhãn; giao dịch không có nhãn được coi là hợp pháp.
+
+\begin{table}[H]
+  \centering\small
+  \caption{Bản tin nhãn, ví dụ là nhãn của giao dịch ở Bảng~\ref{tab:truongA}}
+  \label{tab:truongnhan}
+  \begin{tabular}{lll}
+    \toprule
+    \textbf{Trường} & \textbf{Ý nghĩa} & \textbf{Ví dụ} \\
+    \midrule
+    \texttt{SOURCE} & Hệ thống thẻ của giao dịch & A \\
+    \texttt{TRANSACTION\_ID} & Mã giao dịch & 17013507 \\
+    \texttt{TX\_FRAUD} & Kết luận, luôn bằng 1 (gian lận) & 1 \\
+    \texttt{FEEDBACK\_DATETIME} & Thời điểm có kết luận & 2018-09-30 23:45:52 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Giao dịch 17013507 diễn ra ngày 23/09, còn nhãn của nó đến ngày 30/09, muộn đúng 7 ngày. Trong 7 ngày đó, hệ thống chưa biết đây là gian lận.
 
 \section{Phát lại 183 ngày trong nửa ngày}
 \label{sec:phatlai}
