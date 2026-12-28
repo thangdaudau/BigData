@@ -469,7 +469,7 @@ Mọi giao dịch và nhãn đi vào qua Apache Kafka, hàng đợi bản tin ch
 
 \subsection{Lưu trữ và chuẩn hóa (Y5, Y6)}
 
-Toàn bộ bản tin được ghi nguyên dạng vào kho lưu trữ Amazon S3 và không bao giờ bị sửa. Từ bản gốc này, hệ thống tạo bảng giao dịch theo khung chung cho hai hệ thống thẻ: cùng tên trường, cùng kiểu dữ liệu, mã khách và mã giao dịch có thêm tiền tố \texttt{A:} hoặc \texttt{B:}. Bản tin thiếu mã, sai thời gian hoặc có số tiền không hợp lệ được chuyển sang một khu riêng kèm lý do. Bản tin gửi lặp chỉ giữ một.
+Mọi bản tin được ghi vào kho lưu trữ Amazon S3 với đúng các trường của hệ thống thẻ gửi, và không bao giờ bị sửa. Từ bản gốc này, hệ thống tạo bảng giao dịch theo khung chung cho hai hệ thống thẻ: cùng tên trường, cùng kiểu dữ liệu, mã khách và mã giao dịch có thêm tiền tố \texttt{A:} hoặc \texttt{B:}. Bản tin thiếu mã, sai thời gian hoặc có số tiền không hợp lệ được chuyển sang một khu riêng kèm lý do. Bản tin gửi lặp chỉ giữ một.
 
 \subsection{Hồ sơ rủi ro (Y3, Y7)}
 
@@ -521,7 +521,7 @@ Máy chủ, mạng và kho dữ liệu được khai báo trong mã nguồn và 
 
 Lượt chạy cuối phát đủ 183 ngày dữ liệu, từ 16:22 ngày 13/12/2026 đến 04:07 ngày 14/12/2026 (giờ UTC), bắt đầu với kho dữ liệu rỗng. Trong lúc chạy, nhóm cố ý gây lỗi (dừng máy, xóa tiến trình) để đo khả năng hồi phục.
 
-Nhánh nhanh được cập nhật nhiều lần trong lượt này. Các số liệu dưới đây lấy từ phần chạy phiên bản cuối (v0.3.9), gồm ngày 154 đến 182, trừ chỗ ghi rõ là cả lượt. Phần này có 5 sự cố: nhóm dừng một máy của cụm trong 10 phút, AWS thu hồi máy phát ba lần, và nhóm chuyển việc phát dữ liệu sang máy khác một lần.
+Nhánh nhanh được cập nhật nhiều lần trong lượt này. Các số liệu dưới đây lấy từ phần chạy phiên bản cuối (v0.3.9), gồm ngày 154 đến 182 (nhánh chậm: đến 181), trừ chỗ ghi rõ là cả lượt. Phần này có 5 sự cố: nhóm dừng một máy của cụm trong 10 phút, AWS thu hồi máy phát ba lần, và nhóm chuyển việc phát dữ liệu sang máy khác một lần.
 
 \begin{table}[H]
   \centering\small
@@ -537,7 +537,7 @@ Nhánh nhanh được cập nhật nhiều lần trong lượt này. Các số l
     Y4 & CP@100, càng gần 1 càng tốt & A 0,967–0,989; B 1,000 & Không đặt ngưỡng \\
     Y5 & 0 giao dịch thiếu & Thiếu 45 giao dịch & Không đạt \\
     Y6 & Nhận vào = hợp lệ + lỗi + lặp & Đúng ở mọi ngày của cả hai hệ thống & Đạt \\
-    Y7 & Tỷ lệ lệch hồ sơ gần 0 & 0 ở mọi ngày so được & Đạt \\
+    Y7 & Tỷ lệ lệch hồ sơ gần 0 & 0; so được 89\% số giao dịch & Đạt \\
     \bottomrule
   \end{tabularx}
 \end{table}
@@ -569,9 +569,9 @@ Con số tuyệt đối của B cần đọc kèm giới hạn ở mục~\ref{se
 
 \section{Số liệu có tin được không?}
 
-\textbf{Đếm khớp.} Số bản tin nhận vào khớp ở mọi ngày (Y6). Có 3 ngày nhận bản tin lặp sau khi máy phát khởi động lại, mỗi ngày 49–398 bản tin, và tất cả đều được loại.
+\textbf{Đếm khớp.} Số bản tin nhận vào khớp ở mọi ngày (Y6). Có 3 ngày nhận bản tin lặp sau khi máy phát khởi động lại, mỗi ngày 49–398 bản tin, và tất cả đều được loại. Bản tin lỗi trong cả lượt là 341 giao dịch của hệ thống A có số tiền bằng 0.
 
-\textbf{Điểm được chấm trên đúng hồ sơ.} Hồ sơ dùng lúc chấm điểm khớp hoàn toàn với hồ sơ tính lại từ dữ liệu gốc ở mọi ngày so được. Có 4 ngày của hệ thống B không so được, vì điểm đã hết hạn lưu trước khi bước so sánh chạy.
+\textbf{Điểm được chấm trên đúng hồ sơ.} Hồ sơ dùng lúc chấm điểm khớp hoàn toàn với hồ sơ tính lại từ dữ liệu gốc ở mọi giao dịch so được, tức 89\% số giao dịch của các ngày 154–181. Phần còn lại, gồm trọn 4 ngày của hệ thống B, đã hết hạn lưu điểm trước khi bước so sánh chạy.
 
 Trong cả lượt, có 4 ngày của hệ thống A (ngày 130–133) bị lệch ở 10–100\% số giao dịch. Lúc đó một máy bị dừng khiến hồ sơ thiết bị ghi muộn, và giao dịch được chấm khi chưa có lịch sử của thiết bị.
 
@@ -628,10 +628,10 @@ Các bài học dưới đây rút ra từ những vấn đề gặp trên cụm
 \label{sec:guilai}
 
 \baiHoc
-{Lượt chạy cuối mất 61 giao dịch vào đúng những lúc một máy Kafka dừng hoặc khởi động lại.}
+{Lượt chạy cuối mất 61 giao dịch vào đúng những lúc một trong ba bản Kafka dừng hoặc khởi động lại.}
 {Máy phát không kiểm tra kết quả gửi và không gửi lại, nhưng vẫn ghi nhận là đã phát xong.}
 {Chỉ ghi nhận tiến độ khi Kafka xác nhận ít nhất 2 bản sao đã lưu; lỗi thì gửi lại tối đa 30 lần.}
-{Thử trên một cụm Kafka 3 nút chạy trên máy cá nhân, với 136.738 sự kiện và cùng kịch bản lỗi: bản cũ mất 65 sự kiện, bản mới mất 0. Bản mới chưa được chạy lại trên AWS với đủ 183 ngày.}
+{Thử trên một cụm 3 bản Kafka chạy trên máy cá nhân, với 136.738 sự kiện và cùng kịch bản lỗi: bản cũ mất 65 sự kiện, bản mới mất 0. Bản mới chưa được chạy lại trên AWS với đủ 183 ngày.}
 
 \subsection{Thành phần phụ cũng có thể làm dừng cả hệ thống}
 
