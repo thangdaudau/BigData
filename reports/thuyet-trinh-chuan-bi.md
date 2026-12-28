@@ -6,13 +6,13 @@ Nội dung slide nằm ở `thuyet-trinh.md`.
 
 | Yêu cầu của giảng viên | Trang | Thời gian |
 |---|---|---|
-| Mô tả và phân tích bài toán | 1 (45 giây), 2 (50 giây), 3 (55 giây) | 2 phút 30 giây |
-| Kiến trúc hệ thống | 4 | 1 phút 15 giây |
-| Các xử lý | 5 (65 giây), 6 (60 giây) | 2 phút 05 giây |
-| Minh họa (demo) và đánh giá | 7 (120 giây), 8 (75 giây), 9 (45 giây) | 4 phút |
-| **Tổng** | **9** | **9 phút 50 giây** |
+| Mô tả và phân tích bài toán | 1 (35 giây), 2 (45 giây), 3 (40 giây), 4 (35 giây), 5 (35 giây) | 3 phút 10 giây |
+| Kiến trúc hệ thống | 6 | 1 phút 05 giây |
+| Các xử lý | 7 (60 giây), 8 (55 giây) | 1 phút 55 giây |
+| Minh họa (demo) và đánh giá | 9 (110 giây), 10 (70 giây), 11 (45 giây) | 3 phút 45 giây |
+| **Tổng** | **11** | **9 phút 55 giây** |
 
-## Thao tác demo (trang 7)
+## Thao tác demo (trang 9)
 
 | Bước | Thao tác | Cho thấy |
 |---|---|---|
@@ -23,7 +23,7 @@ Nội dung slide nằm ở `thuyet-trinh.md`.
 
 **Ảnh dự phòng** của lượt chạy cuối, trong `reports/final-run/`: `dashboard-L7-01.png` (danh sách thẻ), `dashboard-L7-05.png` (vận hành).
 
-Ảnh vận hành ghi p95 là 5,2 giây, khác số 2,6 giây ở trang 8: ảnh gộp cả lượt chạy, tính cả các phiên bản cũ và những lúc có sự cố; trang 8 là số của riêng phiên bản cuối, lúc chạy bình thường.
+Ảnh vận hành ghi p95 là 5,2 giây, khác số 2,6 giây ở trang 10: ảnh gộp cả lượt chạy, tính cả các phiên bản cũ và những lúc có sự cố; trang 10 là số của riêng phiên bản cuối, lúc chạy bình thường.
 
 ## Việc cần làm
 

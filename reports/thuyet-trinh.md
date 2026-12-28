@@ -52,7 +52,39 @@ Người dùng là **điều tra viên**, mỗi ngày kiểm tra được **100 
 
 ---
 
-# 4. Kiến trúc Lambda: nhánh nhanh và nhánh chậm
+# 4. Hệ thống A: gian lận dồn vào ít thiết bị
+
+![Gian lận dồn vào ít thiết bị](analysis/a_terminals.png)
+
+Bản tin chỉ có: mã giao dịch, thời điểm, khách, thiết bị, số tiền
+
+- **Thiết bị bị xâm nhập:** 5% số thiết bị nhiều gian lận nhất chứa **65,88%** số giao dịch gian lận
+- **Số tiền lớn:** mọi giao dịch trên 220 đơn vị tiền đều là gian lận, chiếm **62,86%** số tiền gian lận
+- **Khách bị lộ thẻ:** trong 14 ngày, một phần ba số giao dịch là gian lận, số tiền bị nhân 5
+
+**Nhìn riêng bản tin thường không đủ, phải biết lịch sử của thiết bị và của khách**
+
+---
+
+# 5. Hệ thống B: gian lận lộ ra ở hoàn cảnh giao dịch
+
+Tỷ lệ gian lận chung của B là 4,90%
+
+| Dấu hiệu | Tỷ lệ gian lận | Chiếm % số gian lận của B |
+|---|---|---|
+| Truy cập qua mạng ẩn danh Tor | **58,76%** | 27,39% |
+| Phiên giao dịch dưới 30 giây | **46,34%** | 67,12% |
+| Đổi thông tin đăng nhập trong 24 giờ trước đó | **39,60%** | 34,61% |
+| Sai mã bảo mật của thẻ (CVV) | **38,17%** | 47,61% |
+| Giao dịch từ 0 đến 6 giờ sáng | **23,48%** | 53,66% |
+
+Giao dịch không cần thẻ vật lý: 30,15% số giao dịch, nhưng khoảng **92%** số gian lận
+
+**Khác với A, dấu hiệu có ngay trong bản tin. Vì vậy mỗi hệ thống thẻ có một mô hình riêng**
+
+---
+
+# 6. Kiến trúc Lambda: nhánh nhanh và nhánh chậm
 
 ![Kiến trúc hệ thống](thuyet-trinh-kien-truc.png)
 
@@ -62,7 +94,7 @@ Người dùng là **điều tra viên**, mỗi ngày kiểm tra được **100 
 
 ---
 
-# 5. Nhánh nhanh: chấm điểm một giao dịch
+# 7. Nhánh nhanh: chấm điểm một giao dịch
 
 **Nhận giao dịch → Chuẩn hóa → Tra hồ sơ → Mô hình chấm điểm → Ghi điểm**
 
@@ -79,7 +111,7 @@ Mô hình: rừng ngẫu nhiên (Random Forest), mỗi hệ thống thẻ một 
 
 ---
 
-# 6. Nhánh chậm: tính lại hồ sơ và ghép hai nhánh
+# 8. Nhánh chậm: tính lại hồ sơ và ghép hai nhánh
 
 Khi một ngày dữ liệu kết thúc:
 
@@ -99,7 +131,7 @@ Ghép hồ sơ khách từ hai nhánh, ví dụ nhánh chậm vừa xong ngày 1
 
 ---
 
-# 7. Demo
+# 9. Demo
 
 1. Hai hệ thống thẻ gửi giao dịch vào Kafka
 2. Danh sách 100 thẻ đáng ngờ nhất trong ngày
@@ -107,7 +139,7 @@ Ghép hồ sơ khách từ hai nhánh, ví dụ nhánh chậm vừa xong ngày 1
 
 ---
 
-# 8. Đánh giá: trả lời ba câu hỏi
+# 10. Đánh giá: trả lời ba câu hỏi
 
 Lượt chạy 183 ngày dữ liệu trên AWS, có cố ý gây sự cố; số liệu của phiên bản cuối
 
@@ -122,7 +154,7 @@ Lượt chạy 183 ngày dữ liệu trên AWS, có cố ý gây sự cố; số
 
 ---
 
-# 9. Bài học và hạn chế
+# 11. Bài học và hạn chế
 
 **Bài học**
 
