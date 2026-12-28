@@ -4,6 +4,9 @@
 # kubeconfig của cụm AWS (quyền quản trị cụm)
 .kube/
 
+# Bản nộp của báo cáo: có họ tên, MSSV
+reports/bao-cao/bao-cao-nop.*
+
 # Python
 .venv
 __pycache__/
