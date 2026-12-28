@@ -68,12 +68,12 @@ Người dùng là **điều tra viên**, mỗi ngày kiểm tra được **100 
 
 *Hồ sơ* là các con số tóm tắt lịch sử của một khách hoặc một thiết bị
 
-Ví dụ: một giao dịch gian lận ở hệ thống A, số tiền **52,47**
+Ví dụ: một giao dịch gian lận ở hệ thống A ngày 23/9, số tiền **52,47**
 
 | Hồ sơ | Con số | Nhận xét |
 |---|---|---|
 | Khách, 30 ngày qua | Trung bình 55,56 mỗi giao dịch | Bình thường |
-| Thiết bị, 7 ngày gần nhất đã có nhãn | **5 trong 8** giao dịch là gian lận | **Đáng ngờ** |
+| Thiết bị, 7 ngày đã có đủ nhãn (8/9 – 14/9) | **5 trong 8** giao dịch là gian lận | **Đáng ngờ** |
 
 Mô hình: rừng ngẫu nhiên (Random Forest), mỗi hệ thống thẻ một mô hình
 
