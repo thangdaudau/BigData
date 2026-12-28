@@ -359,35 +359,33 @@ Dữ liệu của B lấy từ một bộ dữ liệu tổng hợp 15 triệu gi
   \centering\small
   \caption{Bản tin giao dịch của hệ thống B, 18 trường}
   \label{tab:truongB}
-  \begin{tabularx}{\textwidth}{P{2.1cm}P{4.6cm}L}
+  \begin{tabularx}{\textwidth}{>{\footnotesize\ttfamily}lL>{\footnotesize\ttfamily}l}
     \toprule
-    \textbf{Nhóm} & \textbf{Trường} & \textbf{Các giá trị, hoặc ví dụ} \\
+    \normalfont\small\textbf{Trường} & \textbf{Ý nghĩa} & \normalfont\small\textbf{Ví dụ} \\
     \midrule
-    Định danh & Mã giao dịch & Ví dụ \texttt{TXN\_0\_0000001} \\
-     & Mã khách & Ví dụ \texttt{CUST\_A\_0016056} \\
-     & Thời điểm & Ví dụ 2018-05-20 19:46:06 \\
-    \midrule
-    Giao dịch & Số tiền & Ví dụ 109,24 \\
-     & Kênh thanh toán & Có thẻ: chip, quẹt từ, chạm. Không cần thẻ: trực tuyến, điện thoại hoặc thư, nhập tay số thẻ \\
-     & Ngành hàng & Tạp hóa, bán lẻ, du lịch, hóa đơn tiện ích, điện tử, nhà hàng, y tế, hàng xa xỉ, tiền mã hóa và thẻ quà tặng \\
-     & Vị trí đơn vị chấp nhận thẻ & Cùng thành phố, cùng nước, nước láng giềng, nước ở xa \\
-     & Tốc độ giao hàng & Tiêu chuẩn, nhanh, qua đêm, trong ngày, nhận tại cửa hàng \\
-    \midrule
-    Mạng và phiên & Loại địa chỉ mạng & Gia đình, công ty, mạng riêng ảo, máy trung gian, trung tâm dữ liệu, Tor (mạng ẩn danh) \\
-     & Loại kết nối & Wi-Fi, di động, mạng riêng ảo của công ty, trung tâm dữ liệu \\
-     & Thời lượng phiên & Số giây, ví dụ 50,9 \\
-     & Số lần nhập sai trước khi thành công & Từ 0 đến 6, hoặc 10 \\
-    \midrule
-    Xác thực & Mã bảo mật của thẻ (CVV) & Khớp, khớp mã trên chip, sai, không cung cấp \\
-     & 3-D Secure (bước xác thực chủ thẻ khi mua trực tuyến) & Qua không cần hỏi, hỏi và qua, hỏi và trượt, bị bỏ qua, thẻ chưa đăng ký \\
-     & Cách mã hóa số thẻ & Mã thay thế của chip, của ví điện tử, của ngân hàng; số thẻ gốc gửi trực tuyến, số thẻ gốc nhập tay \\
-    \midrule
-    Tài khoản & Tuổi tài khoản & Số ngày, ví dụ 1059 \\
-     & Lần đổi thông tin đăng nhập gần nhất & Trong 24 giờ, 1–7 ngày, 7–30 ngày, không đổi gần đây, không áp dụng \\
-     & Nhóm khách & Lâu năm, thường, mới, vãng lai \\
+    transaction\_id & Mã giao dịch & TXN\_0\_0000001 \\
+    transaction\_datetime & Thời điểm giao dịch & 2018-05-20 19:46:06 \\
+    customer\_id & Mã khách & CUST\_A\_0016056 \\
+    transaction\_amount & Số tiền & 109,24 \\
+    merchant\_category & Ngành hàng & electronics \\
+    merchant\_location & Nơi bán & same\_country \\
+    card\_present\_cnp & Kênh thanh toán & cnp\_online \\
+    order\_shipping\_speed & Tốc độ giao hàng & same\_day \\
+    ip\_address\_type & Loại địa chỉ mạng & corporate \\
+    network\_carrier\_type & Loại kết nối & wifi \\
+    session\_duration\_sec & Thời lượng phiên (giây) & 50,9 \\
+    failed\_attempts\_before\_success & Số lần nhập sai & 0 \\
+    cvv\_match\_status & Kiểm tra mã bảo mật của thẻ (CVV) & cvv2\_match \\
+    three\_ds\_auth\_result & Kết quả 3-D Secure & frictionless\_pass \\
+    tokenization\_used & Cách mã hóa số thẻ & emv\_chip\_token \\
+    account\_age\_days & Tuổi tài khoản (ngày) & 1059 \\
+    account\_credential\_change\_recency & Lần đổi thông tin đăng nhập gần nhất & no\_recent\_change \\
+    segment & Nhóm khách & A\_established \\
     \bottomrule
   \end{tabularx}
 \end{table}
+
+Bản tin ví dụ đọc ra như sau: một khách lâu năm mua đồ điện tử trên mạng, hết 109,24 đơn vị tiền. Nơi bán ở cùng nước với khách, hàng giao trong ngày. Khách truy cập bằng Wi-Fi từ mạng của một công ty, nhập đúng CVV, và qua được 3-D Secure (bước xác thực chủ thẻ khi mua trực tuyến). Đây là một giao dịch hợp pháp. Hình~\ref{fig:battr} ở mục~\ref{sec:taptrung} liệt kê mọi giá trị của các trường chữ.
 
 Khách của B chia thành bốn nhóm (Bảng~\ref{tab:nhomkhach}). Tỷ lệ gian lận tăng dần từ khách lâu năm đến khách vãng lai. Mỗi khách vãng lai chỉ có đúng một giao dịch, nên hệ thống không có lịch sử nào của họ để so sánh.
 
@@ -423,6 +421,7 @@ Dữ liệu trải dài 183 ngày, từ 01/04/2018 đến 30/09/2018. Một chư
 Nhờ nén thời gian, tải lên hệ thống đạt trung bình khoảng 790 giao dịch/giây và khoảng 1.246 giao dịch/giây lúc cao điểm, cao hơn mức trung bình 370 giao dịch/giây của NAPAS. Theo thời gian thật, bộ dữ liệu này có khoảng 2 giao dịch/giây.
 
 \section{Gian lận tập trung ở đâu}
+\label{sec:taptrung}
 
 Phần này tính trên toàn bộ 183 ngày kèm nhãn. Các tỷ lệ gian lận dưới đây là phần trăm số giao dịch gian lận trong số giao dịch của từng nhóm.
 
