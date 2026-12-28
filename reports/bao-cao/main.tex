@@ -253,7 +253,7 @@ Giá trị báo cáo là trung bình của các ngày được đo. CP@100 bằn
 
 Bảng~\ref{tab:yeucau} đổi các ràng buộc nghiệp vụ thành yêu cầu đo được, đánh số Y1 đến Y7.
 
-\emph{Độ trễ} của một giao dịch là thời gian từ lúc hệ thống nhận nó đến lúc ghi xong điểm rủi ro. Phân vị p95 là mức mà 95\% giao dịch có độ trễ không vượt quá; p99 tương tự với 99\%. \emph{Phần tồn} là số bản tin đã nhận mà chưa xử lý. Dữ liệu được phát lại nhanh gấp 382 lần thời gian thật (mục~\ref{sec:phatlai}), nên một ngày của dữ liệu dài 86.400 / 382 $\approx$ 226 giây thật.
+\emph{Độ trễ} của một giao dịch là thời gian từ lúc hệ thống nhận nó đến lúc ghi xong điểm rủi ro. Phân vị p95 là mức mà 95\% giao dịch có độ trễ không vượt quá; p99 tương tự với 99\%. \emph{Phần tồn} là số bản tin đã nhận mà chưa xử lý. \emph{Hồ sơ} của một khách hay một thiết bị là các con số tóm tắt lịch sử của nó, ví dụ khách này có bao nhiêu giao dịch trong 7 ngày qua. Dữ liệu được phát lại nhanh gấp 382 lần thời gian thật (mục~\ref{sec:phatlai}), nên một ngày của dữ liệu dài 86.400 / 382 $\approx$ 226 giây thật.
 
 \begin{table}[H]
   \centering\small
@@ -275,7 +275,7 @@ Bảng~\ref{tab:yeucau} đổi các ràng buộc nghiệp vụ thành yêu cầu
     \multicolumn{4}{@{}l}{\textit{Câu hỏi 3: Số liệu có tin được không?}} \\
     Y5 & Mọi giao dịch đều phải được xem xét & Không mất giao dịch, kể cả khi có sự cố & 0 giao dịch thiếu \\
     Y6 & Hai hệ thống thẻ gửi bản tin khác định dạng & Đưa về một khung chung, bản tin lỗi được giữ lại riêng & Số bản tin nhận vào bằng số hợp lệ + số lỗi + số lặp \\
-    Y7 & Điểm rủi ro dựa trên lịch sử của khách và thiết bị & Lịch sử dùng lúc chấm điểm giống lịch sử dùng lúc học & Tỷ lệ giao dịch bị lệch gần 0 \\
+    Y7 & Hồ sơ sai thì điểm rủi ro sai & Hồ sơ tra lúc chấm điểm phải đúng & Gần 0\% số giao dịch bị chấm bằng hồ sơ sai \\
     \bottomrule
   \end{tabularx}
 \end{table}
@@ -481,7 +481,9 @@ Hồ sơ của khách, hồ sơ của thiết bị và điểm rủi ro nằm tr
   \item \textbf{Hoàn cảnh của giao dịch}: số tiền, ban đêm, cuối tuần, và với hệ thống B là toàn bộ các thuộc tính về kênh, xác thực, mạng, tài khoản.
 \end{itemize}
 
-Nhánh chậm tính lại hồ sơ mỗi khi một ngày dữ liệu kết thúc. Nhánh nhanh lấy hồ sơ đó, cộng thêm các giao dịch từ sau lần tính gần nhất. Hai nhánh không bao giờ cùng phụ trách một ngày nên không giao dịch nào bị đếm hai lần. Mỗi ngày, hệ thống so hồ sơ do hai nhánh tính cho cùng một giao dịch và ghi lại tỷ lệ lệch.
+Nhánh chậm tính lại hồ sơ mỗi khi một ngày dữ liệu kết thúc. Nhánh nhanh lấy hồ sơ đó, cộng thêm các giao dịch từ sau lần tính gần nhất. Hai nhánh không bao giờ cùng phụ trách một ngày nên không giao dịch nào bị đếm hai lần.
+
+Để kiểm tra hồ sơ có đúng không, hệ thống làm lại phép tính sau khi ngày kết thúc. Ví dụ, lúc chấm một giao dịch, nhánh nhanh thấy khách có 5 giao dịch trong 7 ngày qua. Nhánh chậm đếm lại từ dữ liệu gốc: cũng ra 5 thì hồ sơ đúng, ra 6 thì giao dịch đó đã bị chấm bằng hồ sơ sai.
 
 \subsection{Chấm điểm và học lại (Y1, Y4)}
 
@@ -537,7 +539,7 @@ Nhánh nhanh được cập nhật nhiều lần trong lượt này. Các số l
     Y4 & CP@100, càng gần 1 càng tốt & A 0,967–0,989; B 1,000 & Không đặt ngưỡng \\
     Y5 & 0 giao dịch thiếu & Thiếu 45 giao dịch & Không đạt \\
     Y6 & Nhận vào = hợp lệ + lỗi + lặp & Đúng ở mọi ngày của cả hai hệ thống & Đạt \\
-    Y7 & Tỷ lệ lệch hồ sơ gần 0 & 0; so được 89\% số giao dịch & Đạt \\
+    Y7 & Gần 0\% hồ sơ sai & 0\% sai trong số giao dịch đã kiểm tra & Đạt \\
     \bottomrule
   \end{tabularx}
 \end{table}
@@ -571,9 +573,9 @@ Con số tuyệt đối của B cần đọc kèm giới hạn ở mục~\ref{se
 
 \textbf{Đếm khớp.} Số bản tin nhận vào khớp ở mọi ngày (Y6). Có 3 ngày nhận bản tin lặp sau khi máy phát khởi động lại, mỗi ngày 49–398 bản tin, và tất cả đều được loại. Bản tin lỗi trong cả lượt là 341 giao dịch của hệ thống A có số tiền bằng 0.
 
-\textbf{Điểm được chấm trên đúng hồ sơ.} Hồ sơ dùng lúc chấm điểm khớp hoàn toàn với hồ sơ tính lại từ dữ liệu gốc ở mọi giao dịch so được, tức 89\% số giao dịch của các ngày 154–181. Phần còn lại, gồm trọn 4 ngày của hệ thống B, đã hết hạn lưu điểm trước khi bước so sánh chạy.
+\textbf{Điểm được chấm trên đúng hồ sơ.} Hệ thống kiểm tra lại được 89\% số giao dịch của các ngày 154–181, và không giao dịch nào bị chấm bằng hồ sơ sai (Y7). 11\% còn lại, trong đó có trọn 4 ngày của hệ thống B, không kiểm tra được vì hồ sơ dùng lúc chấm đã hết hạn lưu.
 
-Trong cả lượt, có 4 ngày của hệ thống A (ngày 130–133) bị lệch ở 10–100\% số giao dịch. Lúc đó một máy bị dừng khiến hồ sơ thiết bị ghi muộn, và giao dịch được chấm khi chưa có lịch sử của thiết bị.
+Trong cả lượt, có 4 ngày của hệ thống A (ngày 130–133) mà 10–100\% số giao dịch mỗi ngày bị chấm bằng hồ sơ sai. Lúc đó một máy bị dừng khiến hồ sơ thiết bị ghi muộn, và giao dịch được chấm khi chưa có lịch sử của thiết bị.
 
 \textbf{Có mất một ít giao dịch.} Hệ thống thiếu 45 giao dịch trong phần chạy v0.3.9 và 72 giao dịch trong cả lượt, trên tổng số khoảng 32,7 triệu. Trong 72 giao dịch đó, 61 giao dịch mất ở khâu gửi vào Kafka (mục~\ref{sec:guilai}), 11 giao dịch còn lại mất khi chuyển việc phát dữ liệu sang máy khác.
 
@@ -595,10 +597,10 @@ Các bài học dưới đây rút ra từ những vấn đề gặp trên cụm
 \subsection{Việc nào có hạn chót thì làm trước}
 
 \baiHoc
-{Cứ sau mỗi lần huấn luyện lại, tỷ lệ lệch hồ sơ của A tăng lên 100\% rồi mới giảm dần trong 5–6 ngày dữ liệu.}
+{Cứ sau mỗi lần huấn luyện lại, tỷ lệ giao dịch của A bị chấm bằng hồ sơ sai tăng lên 100\% rồi mới giảm dần trong 5–6 ngày dữ liệu.}
 {Huấn luyện tranh CPU với việc tổng hợp hằng ngày. Bước tính hồ sơ thiết bị nằm ở giữa việc tổng hợp nên ghi muộn.}
 {Đưa bước tính hồ sơ thiết bị lên đầu, vì nhánh nhanh cần nó trước khi ngày mới bắt đầu.}
-{Tỷ lệ lệch về 0 kể cả ngày có huấn luyện. Hồ sơ thiết bị sẵn sàng sau khoảng 95 giây. Hạn là 196 giây: một ngày dài 226 giây, trừ 30 giây chờ giao dịch đến trễ.}
+{Tỷ lệ đó về 0\% kể cả ngày có huấn luyện. Hồ sơ thiết bị sẵn sàng sau khoảng 95 giây. Hạn là 196 giây: một ngày dài 226 giây, trừ 30 giây chờ giao dịch đến trễ.}
 
 \subsection{Chia dữ liệu theo ngày thì dọn dẹp gần như miễn phí}
 
