@@ -155,7 +155,7 @@ Lượt chạy 183 ngày dữ liệu trên AWS, có cố ý gây sự cố; số
 
 **Hạn chế**
 
-- Dữ liệu tổng hợp: ở hệ thống B, vài thuộc tính gần như quyết định luôn nhãn
+- Dữ liệu tổng hợp, hệ thống B dễ đoán hơn thực tế. Ví dụ số lần nhập sai trước khi giao dịch thành công: sai đúng 4, 6 hoặc 10 lần thì **99,99%** trở lên là gian lận, sai 5 lần thì chỉ **0,50%**
 - 100 thẻ mỗi ngày chỉ phủ khoảng 13% số thẻ gian lận của A và 2,5% của B
 - Bộ phát mới chưa được chạy lại trên AWS với đủ 183 ngày
 
