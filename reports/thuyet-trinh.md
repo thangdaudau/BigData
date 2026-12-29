@@ -117,15 +117,7 @@ Ví dụ: một giao dịch gian lận ở hệ thống A ngày 23/9, số tiề
 
 ---
 
-# 8. Demo
-
-1. Hai hệ thống thẻ gửi giao dịch vào Kafka
-2. Danh sách 100 thẻ đáng ngờ nhất trong ngày
-3. Số giao dịch đã chấm và độ trễ
-
----
-
-# 9. Đánh giá: trả lời ba câu hỏi
+# 8. Đánh giá: trả lời ba câu hỏi
 
 Lượt chạy 183 ngày dữ liệu trên AWS, có cố ý gây sự cố; số liệu của phiên bản cuối
 
@@ -140,7 +132,7 @@ Lượt chạy 183 ngày dữ liệu trên AWS, có cố ý gây sự cố; số
 
 ---
 
-# 10. Kết quả qua thời gian
+# 9. Kết quả qua thời gian
 
 ![Số thẻ đúng trong 100 thẻ đứng đầu](thuyet-trinh-the-dung.png)
 
@@ -154,7 +146,7 @@ Lượt chạy 183 ngày dữ liệu trên AWS, có cố ý gây sự cố; số
 
 ---
 
-# 11. Bài học và hạn chế
+# 10. Bài học và hạn chế
 
 **Bài học**
 
@@ -166,6 +158,14 @@ Lượt chạy 183 ngày dữ liệu trên AWS, có cố ý gây sự cố; số
 - Dữ liệu tổng hợp: ở hệ thống B, vài thuộc tính gần như quyết định luôn nhãn
 - 100 thẻ mỗi ngày chỉ phủ khoảng 13% số thẻ gian lận của A và 2,5% của B
 - Bộ phát mới chưa được chạy lại trên AWS với đủ 183 ngày
+
+---
+
+# 11. Demo
+
+1. Hai hệ thống thẻ gửi giao dịch vào Kafka
+2. Danh sách 100 thẻ đáng ngờ nhất trong ngày
+3. Số giao dịch đã chấm và độ trễ
 
 ---
 
