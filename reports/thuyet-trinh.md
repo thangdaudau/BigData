@@ -62,7 +62,7 @@ Bản tin chỉ có: mã giao dịch, thời điểm, khách, thiết bị, số
 
 - **Thiết bị bị xâm nhập:** 5% số thiết bị nhiều gian lận nhất chứa **65,88%** số giao dịch gian lận
 - **Số tiền lớn:** mọi giao dịch trên 220 đơn vị tiền đều là gian lận, chiếm **62,86%** số tiền gian lận
-- **Khách bị lộ thẻ:** trong 14 ngày, một phần ba số giao dịch là gian lận, số tiền bị nhân 5
+- **Khách hay bị gian lận:** 5% số khách nhiều gian lận nhất chứa **30,22%** số giao dịch gian lận
 
 **Nhìn riêng bản tin thường không đủ, phải biết lịch sử của thiết bị và của khách**
 
