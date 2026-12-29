@@ -64,7 +64,7 @@ Bản tin chỉ có: mã giao dịch, thời điểm, khách, thiết bị, số
 - **Số tiền lớn:** mọi giao dịch trên 220 đơn vị tiền đều là gian lận, chiếm **62,86%** số tiền gian lận
 - **Khách hay bị gian lận:** 5% số khách nhiều gian lận nhất chứa **30,22%** số giao dịch gian lận
 
-**Nhìn riêng bản tin thường không đủ, phải biết lịch sử của thiết bị và của khách**
+**76,92% số giao dịch gian lận có số tiền từ 220 trở xuống, nhìn bản tin thì giống giao dịch thường. Muốn nhận ra phải xem lịch sử: thiết bị đó gần đây có gian lận không, khách đó thường chi bao nhiêu**
 
 ---
 
@@ -82,7 +82,7 @@ Tỷ lệ gian lận chung của B là 4,90%
 
 Giao dịch không cần thẻ vật lý: 30,15% số giao dịch, nhưng khoảng **92%** số gian lận
 
-**Khác với A, dấu hiệu có ngay trong bản tin. Vì vậy mỗi hệ thống thẻ có một mô hình riêng**
+**Bản tin B có mạng, phiên, CVV nhưng không có mã thiết bị; bản tin A thì ngược lại. Thông tin đầu vào khác nhau nên mỗi hệ thống thẻ có một mô hình riêng**
 
 ---
 
