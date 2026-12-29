@@ -110,7 +110,9 @@ Ví dụ: một giao dịch gian lận ở hệ thống A ngày 23/9, số tiề
 | Thiết bị, 7 ngày đã có đủ nhãn (8/9 – 14/9) | **5 trong 8** giao dịch là gian lận | **Đáng ngờ** |
 
 - **Hồ sơ thiết bị:** nhánh chậm tính sẵn mỗi ngày
-- **Hồ sơ khách:** ghép hai nhánh. Nhánh chậm vừa xong ngày 10 thì từ ngày 11 lấy của nhánh nhanh, nên không giao dịch nào bị đếm hai lần
+- **Hồ sơ khách:** ghép hai nhánh. Ví dụ chấm một giao dịch ngày 11, khi nhánh chậm đã tính xong ngày 10:
+  - Từ ngày 10 trở về trước: lấy của nhánh chậm
+  - Ngày 11: lấy của nhánh nhanh
 - **Mô hình:** rừng ngẫu nhiên (Random Forest), mỗi hệ thống thẻ một mô hình, học lại mỗi 7 ngày
 
 ---
