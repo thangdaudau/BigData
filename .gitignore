@@ -6,6 +6,7 @@
 
 # Bản nộp của báo cáo: có họ tên, MSSV
 reports/bao-cao/bao-cao-nop.*
+reports/thuyet-trinh-nop.*
 
 # Python
 .venv
