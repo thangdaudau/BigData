@@ -30,7 +30,7 @@ Người dùng là **điều tra viên**, mỗi ngày kiểm tra được **100 
 
 | Câu hỏi | Đo bằng |
 |---|---|
-| Cảnh báo có kịp không? | Thời gian từ lúc nhận giao dịch đến lúc có điểm rủi ro |
+| Cảnh báo có kịp không? | Thời gian từ lúc nhận giao dịch đến lúc có điểm rủi ro; tốc độ xử lý so với tốc độ đến |
 | Điều tra viên có mất công vô ích không? | Số thẻ đúng là bị gian lận trong 100 thẻ đứng đầu |
 | Số liệu có tin được không? | Số giao dịch bị thiếu, bị đếm trùng |
 
@@ -124,6 +124,7 @@ Lượt chạy 183 ngày dữ liệu trên AWS, có cố ý gây sự cố; số
 | Câu hỏi                       | Mục tiêu                             | Kết quả                              | Đánh giá |
 | ----------------------------- | ------------------------------------ | ------------------------------------ | -------- |
 | Có kịp không?                 | 95% giao dịch có điểm trong 1–2 giây | 2,6 giây (không tính lúc hồi phục)   | Chưa đạt |
+| Xử lý kịp tốc độ đến không?   | Không thấp hơn tốc độ đến            | Đến 708, xử lý 767 giao dịch/giây    | Đạt      |
 | Có mất công vô ích không?     | Càng gần 100 thẻ đúng càng tốt       | A: 97–99 thẻ, B: 100 thẻ             | Tốt      |
 | Có thiếu giao dịch không?     | 0                                    | Thiếu 45, mất trước khi vào hệ thống | Chưa đạt |
 | Có đếm trùng giao dịch không? | 0                                    | 0, đã loại hết 614 bản tin gửi lặp   | Đạt      |
