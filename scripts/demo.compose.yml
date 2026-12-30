@@ -1,0 +1,24 @@
+# Phần khác của demo so với docker-compose.yml: volume riêng (tên dự án fraud-demo), cổng chỉ mở
+# trên máy này, thêm CPU cho container chạy các driver. Dùng qua scripts/demo.ps1.
+name: fraud-demo
+
+services:
+  kafka:
+    ports: !override
+      - "127.0.0.1:29092:29092"
+      - "[::1]:29092:29092" # Windows thử localhost bằng IPv6 trước
+  spark-master:
+    ports: !override
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:4040:4040"
+    volumes:
+      - ./data/demo:/data/demo:ro
+      - ./scripts:/opt/spark/apps/scripts:ro
+    cpus: 4.0
+  spark-worker:
+    ports: !override []
+  minio:
+    ports: !override []
+  mongo:
+    ports: !override
+      - "127.0.0.1:27017:27017"

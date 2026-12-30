@@ -42,7 +42,7 @@ target-version = "py310"
 select = ["E", "F", "I", "B", "UP", "SIM"]
 
 [tool.pyright]
-include = ["src", "tests", "tools"]
+include = ["src", "tests", "tools", "scripts"]
 # src mặc định có sẵn khi không đặt extraPaths; tests/test_run_report.py import script trong tools/
 extraPaths = ["src", "tools"]
 pythonVersion = "3.10"

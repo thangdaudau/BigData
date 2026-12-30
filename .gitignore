@@ -27,6 +27,7 @@ data/raw/*.csv
 data/prepared/
 data/replay/
 data/runs/
+data/demo/
 
 # Cấu hình cá nhân
 .claude/

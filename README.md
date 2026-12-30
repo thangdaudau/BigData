@@ -169,6 +169,16 @@ uv run --group dashboard streamlit run src/fraud_lambda/dashboard/app.py
 - `--days N` chỉ phát N ngày đầu, `--sample F` chỉ phát giao dịch của tỷ lệ F khách hàng.
 - Bộ phát lại lưu mốc T0 (giờ thật và thời gian mô phỏng lúc khởi động lần đầu) cùng thời gian mô phỏng đã phát tới vào `data/replay/state.json` (đổi bằng `--state`). Chạy lại, nó phát dồn các sự kiện đã quá giờ theo T0 rồi theo nhịp thường; phát một lượt mới từ đầu thì xóa file này. Dừng thành phần nào thì chạy lại lệnh của thành phần đó.
 
+### Demo bằng một lệnh (Windows)
+
+`scripts/demo.ps1` chạy hệ thống với 20% khách hàng, bắt đầu từ ngày mô phỏng 63 với mô hình đã huấn luyện sẵn. Biến môi trường nằm trong `scripts/demo.env`; demo không đọc `.env`.
+
+```text
+.\scripts\demo.ps1 -Prepare   # một lần: nạp sẵn ngày 0-62, huấn luyện, lưu vào data/demo/snapshot
+.\scripts\demo.ps1            # khôi phục bản đã lưu, bật mọi thành phần, mở dashboard, phát lại
+.\scripts\demo.ps1 -Stop      # xóa container và volume của demo (Ctrl+C ở cửa sổ demo cũng làm việc này)
+```
+
 ## 8. Triển khai trên AWS
 
 Hệ thống chạy thật trên cụm k3s (bản Kubernetes gọn nhẹ) gồm 4 máy EC2, Data Lake là một bucket S3; hai máy EC2 ngoài cụm đóng vai hai hệ thống thẻ, phát dữ liệu vào Kafka. Hạ tầng dựng bằng Terraform. Ba nơi tham gia:

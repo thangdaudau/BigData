@@ -23,6 +23,8 @@ Nội dung slide nằm ở `thuyet-trinh.md`.
 
 **Ảnh dự phòng** của lượt chạy cuối, trong `reports/final-run/`: `dashboard-L7-01.png` (danh sách thẻ), `dashboard-L7-05.png` (vận hành).
 
+**Độ trễ trên máy cá nhân** cao hơn trên AWS: khi đã chạy đều, 95% giao dịch có điểm trong 4–6 giây. Dashboard gộp cả những lô đầu lúc mới bật nên p95 ban đầu trên 10 giây rồi giảm dần.
+
 Ảnh vận hành ghi p95 là 5,2 giây, khác số 2,6 giây ở trang 8: ảnh gộp cả lượt chạy, tính cả các phiên bản cũ và những lúc có sự cố; trang 8 là số của riêng phiên bản cuối, lúc chạy bình thường.
 
 ## Việc cần làm
@@ -30,5 +32,5 @@ Nội dung slide nằm ở `thuyet-trinh.md`.
 - [ ] Điền mã lớp, giảng viên, họ tên và MSSV vào trang bìa của slide.
 - [ ] In đen trắng báo cáo hoặc slide cho giảng viên.
 - [ ] Máy tính, sạc, dây nối máy chiếu, mạng dự phòng, ảnh dự phòng chép sẵn.
-- [ ] Bật hệ thống từ trước: danh sách thẻ chỉ có sau khi mô hình đầu tiên được huấn luyện (28 ngày dữ liệu, khoảng 1 giờ 45 phút ở tốc độ phát 382 lần).
+- [ ] Trước giờ trình bày 10 phút: đóng các ứng dụng khác (RAM trống từ 4 GB), mở PowerShell ở thư mục dự án, chạy `powershell -ExecutionPolicy Bypass -File .\scripts\demo.ps1`. Khoảng 2 phút sau dashboard tự mở, 3 phút thì đủ 100 thẻ mỗi hệ thống (bấm R để tải lại). Dừng bằng Ctrl+C.
 - [ ] Trình bày thử có bấm giờ ít nhất một lần.
