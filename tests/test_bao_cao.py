@@ -64,5 +64,11 @@ def test_no_student_id() -> None:
 def test_slide_numbers_come_from_report() -> None:
     number = re.compile(r"(?<![\d.,])\d+(?:[.,]\d+)*")
     # 17,7 triệu là 17.689.571 giao dịch của A, làm tròn; 30,22 ở reports/analysis/report.md;
-    # 76,92 = 100 − 23,08 (% số giao dịch gian lận của A có số tiền trên 220)
-    assert set(number.findall(SLIDES)) - set(number.findall(TEX)) <= {"17,7", "30,22", "76,92"}
+    # 76,92 = 100 − 23,08 (% số giao dịch gian lận của A có số tiền trên 220);
+    # 614 = 398 + 49 + 167 bản tin lặp ở reports/final-run/v0.3.9/report.md
+    assert set(number.findall(SLIDES)) - set(number.findall(TEX)) <= {
+        "17,7",
+        "30,22",
+        "76,92",
+        "614",
+    }

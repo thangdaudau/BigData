@@ -32,7 +32,7 @@ Người dùng là **điều tra viên**, mỗi ngày kiểm tra được **100 
 |---|---|
 | Cảnh báo có kịp không? | Thời gian từ lúc nhận giao dịch đến lúc có điểm rủi ro |
 | Điều tra viên có mất công vô ích không? | Số thẻ đúng là bị gian lận trong 100 thẻ đứng đầu |
-| Số liệu có tin được không? | Số giao dịch bị thiếu, bị đếm trùng, bị chấm trên số liệu sai |
+| Số liệu có tin được không? | Số giao dịch bị thiếu, bị đếm trùng |
 
 **Điểm khó:** kết luận gian lận (gọi là *nhãn*) đến muộn **7 ngày** (giả định)
 
@@ -72,13 +72,13 @@ Bản tin chỉ có: mã giao dịch, thời điểm, khách, thiết bị, số
 
 Tỷ lệ gian lận chung của B là 4,90%
 
-| Dấu hiệu | Tỷ lệ gian lận | Chiếm % số gian lận của B |
-|---|---|---|
-| Truy cập qua mạng ẩn danh Tor | **58,76%** | 27,39% |
-| Phiên giao dịch dưới 30 giây | **46,34%** | 67,12% |
-| Đổi thông tin đăng nhập trong 24 giờ trước đó | **39,60%** | 34,61% |
-| Sai mã bảo mật của thẻ (CVV) | **38,17%** | 47,61% |
-| Giao dịch từ 0 đến 6 giờ sáng | **23,48%** | 53,66% |
+| Dấu hiệu                                      | Tỷ lệ gian lận | Chiếm % số gian lận của B |
+| --------------------------------------------- | -------------- | ------------------------- |
+| Truy cập qua mạng ẩn danh Tor                 | **58,76%**     | 27,39%                    |
+| Phiên giao dịch dưới 30 giây                  | **46,34%**     | 67,12%                    |
+| Đổi thông tin đăng nhập trong 24 giờ trước đó | **39,60%**     | 34,61%                    |
+| Sai mã bảo mật của thẻ (CVV)                  | **38,17%**     | 47,61%                    |
+| Giao dịch từ 0 đến 6 giờ sáng                 | **23,48%**     | 53,66%                    |
 
 Giao dịch không cần thẻ vật lý: 30,15% số giao dịch, nhưng khoảng **92%** số gian lận
 
@@ -121,12 +121,12 @@ Ví dụ: một giao dịch gian lận ở hệ thống A ngày 23/9, số tiề
 
 Lượt chạy 183 ngày dữ liệu trên AWS, có cố ý gây sự cố; số liệu của phiên bản cuối
 
-| Câu hỏi | Mục tiêu | Kết quả | Đánh giá |
-|---|---|---|---|
-| Có kịp không? | 95% giao dịch có điểm trong 1–2 giây | 2,6 giây (không tính lúc hồi phục) | Chưa đạt |
-| Có mất công vô ích không? | Càng gần 100 thẻ đúng càng tốt | A: 97–99 thẻ, B: 100 thẻ | Tốt |
-| Có thiếu giao dịch không? | 0 | Thiếu 45, mất trước khi vào hệ thống | Chưa đạt |
-| Có chấm trên hồ sơ sai không? | Gần 0% | 0% (kiểm tra được 89% số giao dịch) | Đạt |
+| Câu hỏi                       | Mục tiêu                             | Kết quả                              | Đánh giá |
+| ----------------------------- | ------------------------------------ | ------------------------------------ | -------- |
+| Có kịp không?                 | 95% giao dịch có điểm trong 1–2 giây | 2,6 giây (không tính lúc hồi phục)   | Chưa đạt |
+| Có mất công vô ích không?     | Càng gần 100 thẻ đúng càng tốt       | A: 97–99 thẻ, B: 100 thẻ             | Tốt      |
+| Có thiếu giao dịch không?     | 0                                    | Thiếu 45, mất trước khi vào hệ thống | Chưa đạt |
+| Có đếm trùng giao dịch không? | 0                                    | 0, đã loại hết 614 bản tin gửi lặp   | Đạt      |
 
 **Khi tắt một máy:** giao dịch chờ lâu nhất 130 giây, sau 158 giây trở lại bình thường
 
